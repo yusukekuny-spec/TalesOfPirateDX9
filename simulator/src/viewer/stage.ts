@@ -5,8 +5,8 @@ import { textureQuality } from './assets.ts';
 import { Character, Creature } from './character.ts';
 import { EffectPlayer } from './effects.ts';
 
-/** Distance between the character and its target, in metres. */
-const TARGET_DISTANCE = 4;
+/** Free space between the character and its target, in metres. */
+const REACH = { near: 1.4, far: 4 };
 
 /** The 3D view: renderer, lights, camera, the character, its target and all effects. */
 export class Stage {
@@ -20,8 +20,12 @@ export class Stage {
   /** Game axes: Z up, left-handed. Mirroring X makes them ours. */
   private readonly world = new THREE.Group();
   private readonly ground: THREE.Mesh;
+  private readonly targetSize = new THREE.Vector3(1, 1, 2);
   private readonly billboard = new THREE.Matrix4();
   private last = 0;
+  private shaking = 0;
+  private distance = REACH.far;
+  private reach: keyof typeof REACH = 'far';
   private running = false;
   private readonly observer: ResizeObserver;
   private readonly tickers = new Set<(dt: number) => void>();
@@ -40,7 +44,7 @@ export class Stage {
     this.effects = new EffectPlayer(data);
     this.character = new Character(data, manifest, this.effects);
     this.target = new Creature(manifest, this.effects);
-    this.target.object.position.set(0, TARGET_DISTANCE, 0);
+    this.target.object.position.set(0, this.distance, 0);
     this.target.object.rotation.z = Math.PI;
     this.target.object.visible = false;
     this.world.add(this.character.object, this.target.object, this.effects.batches.group);
@@ -61,7 +65,7 @@ export class Stage {
           void main() {
             float d = length(p);
             float shadow = 0.42 * (1.0 - smoothstep(0.0, 0.55 / reach, d));
-            float ring = 0.16 * (1.0 - smoothstep(0.008, 0.02, abs(d * reach - 1.2)));
+            float ring = 0.09 * (1.0 - smoothstep(0.008, 0.02, abs(d * reach - 1.2)));
             gl_FragColor = vec4(vec3(ring > shadow ? 0.75 : 0.0), max(shadow, ring));
           }`,
       }),
@@ -85,11 +89,12 @@ export class Stage {
   /** Look at the character from the front, or from the side when there is a target. */
   resetCamera() {
     if (this.target.object.visible) {
-      this.controls.target.set(0, TARGET_DISTANCE / 2, 0.9);
-      this.camera.position.set(-8.5, TARGET_DISTANCE / 2 - 1.5, 3);
+      const size = Math.max(this.targetSize.z, this.distance, 2.4);
+      this.controls.target.set(0, this.distance / 2, Math.min(size * 0.35, 3));
+      this.camera.position.set(-2.1 * size, this.distance / 2 - 0.4 * size, 0.75 * size + 0.4);
     } else {
       this.controls.target.set(0, 0, 1.05);
-      this.camera.position.set(-1.6, 5.2, 1.9);
+      this.camera.position.set(-1.9, 6.4, 2.1);
     }
     this.controls.update();
   }
@@ -112,8 +117,28 @@ export class Stage {
     const was = this.target.object.visible;
     const ok = await this.target.show(monster);
     this.target.object.visible = ok && monster !== null;
-    if (was !== this.target.object.visible) this.resetCamera();
+    if (this.target.object.visible) this.target.bounds().getSize(this.targetSize);
+    this.placeTarget();
+    if (was !== this.target.object.visible || monster) this.resetCamera();
     return ok;
+  }
+
+  /** Close for weapons that strike, further away for those that shoot. */
+  setReach(reach: keyof typeof REACH) {
+    if (reach === this.reach) return;
+    this.reach = reach;
+    this.placeTarget();
+    if (this.target.object.visible) this.resetCamera();
+  }
+
+  private placeTarget() {
+    this.distance = REACH[this.reach] + Math.min(this.targetSize.y / 2, 6);
+    this.target.object.position.y = this.distance;
+  }
+
+  /** The camera trembles for a moment (`SetCameraDither`). */
+  shake() {
+    this.shaking = 0.5;
   }
 
   /** Called every frame with the seconds that went by. */
@@ -128,15 +153,47 @@ export class Stage {
     this.character.update(dt);
     if (this.target.object.visible) this.target.update(dt);
     this.effects.update(dt);
+    this.shaking = Math.max(0, this.shaking - dt);
   }
 
   draw() {
     this.controls.update();
+    if (this.shaking > 0) {
+      const s = this.shaking * 0.12;
+      this.camera.position.z += Math.sin(this.shaking * 90) * s;
+      this.camera.updateMatrixWorld();
+    }
     const e = this.camera.matrixWorld.elements;
     // The camera's right, up and back, mirrored into game axes.
     this.billboard.set(-e[0], -e[4], e[8], 0, e[1], e[5], -e[9], 0, e[2], e[6], -e[10], 0, 0, 0, 0, 1);
     this.effects.draw(this.billboard);
     this.renderer.render(this.scene, this.camera);
+    if (this.shaking > 0) this.camera.position.z -= Math.sin(this.shaking * 90) * this.shaking * 0.12;
+  }
+
+  /** A small picture of the character from the front, for the list of builds. */
+  portrait(width: number, height: number): string {
+    const { domElement } = this.renderer;
+    const place = this.camera.position.clone();
+    const aim = this.controls.target.clone();
+    const target = this.target.object.visible;
+    this.target.object.visible = false;
+    this.controls.target.set(0, 0, 1);
+    this.camera.position.set(-1.4, 5.6, 1.9);
+    this.camera.lookAt(this.controls.target);
+    this.draw();
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    const h = domElement.height;
+    const w = Math.min(domElement.width, (h * width) / height);
+    const tall = (w * height) / width;
+    out.getContext('2d')?.drawImage(domElement, (domElement.width - w) / 2, (h - tall) / 2, w, tall, 0, 0, width, height);
+    this.target.object.visible = target;
+    this.camera.position.copy(place);
+    this.controls.target.copy(aim);
+    this.draw();
+    return out.toDataURL('image/webp', 0.8);
   }
 
   start() {

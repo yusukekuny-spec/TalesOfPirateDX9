@@ -115,6 +115,8 @@ class Attached implements Running {
     this.o = o;
     if (o.scale) ctrl.setScale(o.scale);
     if (o.alpha !== undefined) ctrl.setAlpha(o.alpha);
+    // Bursts are thrown out at once, so the place has to be known before.
+    this.follow();
     ctrl.play(loop);
     this.follow();
   }
@@ -392,13 +394,13 @@ export class EffectPlayer {
     return run;
   }
 
-  /** Play an effect once at a fixed place. */
-  async at(id: number, place: THREE.Vector3, size?: number): Promise<Running | null> {
+  /** Play an effect at a fixed place, once unless told otherwise. */
+  async at(id: number, place: THREE.Vector3, size?: number, loop = false): Promise<Running | null> {
     const info = this.infos.get(id);
     if (!info || !info.file.endsWith('.par')) return null;
     const ctrl = await this.controller(info.file, size && info.baseSize > 0 ? size / info.baseSize : 1);
     if (!ctrl) return null;
-    const run = new Placed(ctrl, place);
+    const run = new Placed(ctrl, place, loop);
     this.running.add(run);
     return run;
   }

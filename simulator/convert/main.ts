@@ -13,7 +13,7 @@ import { CLIENT, FileIndex, OUT, SERVER } from './paths.ts';
 import { classifyItem, int, readTables } from './tables.ts';
 import { TextureStore } from './textures.ts';
 
-const VERSION = '3';
+const VERSION = '5';
 const started = Date.now();
 const log = (text: string) => console.log(`${((Date.now() - started) / 1000).toFixed(1).padStart(6)} s  ${text}`);
 

@@ -72,6 +72,8 @@ export interface Skill {
     sp: string; endure: string; energy: string; range: string; use: string; effect: string; active: string; inactive: string; cooldown: string;
   };
   state: number;
+  /** When a hit shows: 0 never, 1 at a key frame, 2 when the missile lands. */
+  harm: number;
   playType: number;
   poses: number[];
   keyFrame: number;

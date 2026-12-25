@@ -150,6 +150,7 @@ function readSkill(r: string[]): Skill {
       use: fnName(r[28]), effect: fnName(r[29]), active: fnName(r[30]), inactive: fnName(r[31]), cooldown: fnName(r[44]),
     },
     state: int(r[32]),
+    harm: int(r[45]),
     playType: int(r[46]),
     poses: positive(r[47]),
     keyFrame: int(r[48]),
@@ -230,7 +231,8 @@ function readCharacter(r: string[]): Monster {
   };
 }
 
-const effFile = (s: string) => s.trim().toLowerCase();
+// The table cuts one name short (heallight.pa).
+const effFile = (s: string) => s.trim().toLowerCase().replace(/\.pa$/, '.par');
 
 /** `item.lit`: glow textures per light id and level (`lwItemLit` in the engine). */
 function readLit(): LitTexture[][] {

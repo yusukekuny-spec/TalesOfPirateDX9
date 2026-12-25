@@ -23,7 +23,7 @@ one. "No preview" means that the client has no usable model; the item still has 
 | --- | ---: | ---: |
 | Character models (all parts, monsters included) | 2430 | 2474 |
 | Weapon and shield models | 699 | 705 |
-| Effects | 891 | 950 |
+| Effects | 892 | 951 |
 | Icons of the listed items | 2480 | 2752 |
 | Monsters with a 3D model | 1298 | 1298 |
 

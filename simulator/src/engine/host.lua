@@ -504,31 +504,56 @@ function SIM.forgeable()
 	return encode(out)
 end
 
--- What `Creat_Item` can roll on an item: lowest and highest percentage per bonus over many tries.
+-- Bonuses that an item can be found with, as percentages of the table's range. The scripts decide by the
+-- way it is found; `usual` ways are monsters and quests, the others are special boxes and exchanges.
+local USUAL = { 'MONSTER_BAOLIAO', 'QUEST_AWARD_1', 'QUEST_AWARD_2', 'QUEST_AWARD_3', 'QUEST_AWARD_4', 'QUEST_AWARD_5' }
+local SPECIAL = {
+	'PLAYER_XSBOX', 'PLAYER_CCFSBOXA', 'PLAYER_CCFSBOXB', 'PLAYER_CCFSBOXC', 'PLAYER_CCFSBOXD', 'PLAYER_CCFSBOXE', 'PLAYER_CCFSBOXF',
+	'PLAYER_CCFSBOXG', 'PLAYER_CCFSBOXH', 'PLAYER_CCFSBOXI', 'PLAYER_ZSITEM', 'PLAYER_HSSR', 'PLAYER_HSSRA', 'QUEST_AWARD_GODBOX',
+	'QUEST_AWARD_SCBOX', 'QUEST_AWARD_SDJ', 'QUEST_AWARD_RYZ', 'QUEST_AWARD_WZX', 'QUEST_AWARD_RAND',
+}
 function SIM.rolls(rec, tries)
 	local item = SIM.newItem({ rec = rec })
 	SIM.holes = rec.holes
-	local seen, order, always = {}, {}, {}
-	local total = 0
+	local seen, order, total = {}, {}, 0
 	SIM.seed(7)
-	for _, event in ipairs({ MONSTER_BAOLIAO, QUEST_AWARD_1, QUEST_AWARD_2, QUEST_AWARD_3, QUEST_AWARD_4, QUEST_AWARD_5 }) do
-		for _ = 1, tries do
-			local r = { Creat_Item(item, rec.type, rec.level, event) }
-			total = total + 1
-			for i = 1, r[1] or 0 do
-				local id, pct = r[i * 2], r[i * 2 + 1]
-				if id and id >= 1 and id <= ITEMATTR_VAL_PDEF then
-					local s = seen[id]
-					if not s then
-						s = { id = id, min = pct, max = pct, times = 0 }
-						seen[id], order[#order + 1] = s, s
-					end
-					s.min, s.max, s.times = math.min(s.min, pct), math.max(s.max, pct), s.times + 1
+	local function make(event, usual)
+		local r = { Creat_Item(item, rec.type, rec.level, event) }
+		if usual then total = total + 1 end
+		-- The C++ side reads seven bonuses at most.
+		for i = 1, math.min(r[1] or 0, 7) do
+			local id, pct = r[i * 2], r[i * 2 + 1]
+			if id >= 1 and id <= ITEMATTR_VAL_PDEF and pct >= 0 and pct <= 100 then
+				local s = seen[id]
+				if not s then
+					s = { id = id, min = 100, max = 0, usual = 0, times = 0 }
+					seen[id], order[#order + 1] = s, s
 				end
+				s.min, s.max = math.min(s.min, pct), math.max(s.max, pct)
+				if usual then s.usual, s.times = math.max(s.usual, pct), s.times + 1 end
 			end
 		end
 	end
-	for _, s in ipairs(order) do s.always = s.times == total end
+	for group, events in ipairs({ USUAL, SPECIAL }) do
+		for _, name in ipairs(events) do
+			for _ = 1, tries do make(_G[name], group == 1) end
+			-- The lowest draw gives the best quality and the most bonuses, the highest draw the opposite.
+			for _, side in ipairs({ 'low', 'high' }) do
+				SIM.roll = side
+				make(_G[name], group == 1)
+				SIM.roll = 'random'
+			end
+		end
+	end
+	-- Quality is drawn the same way for every bonus that is not on all drops.
+	local top, best = 0, 0
+	for _, s in ipairs(order) do
+		s.always = s.times == total
+		if not s.always then top, best = math.max(top, s.usual), math.max(best, s.max) end
+	end
+	for _, s in ipairs(order) do
+		if not s.always then s.usual, s.max, s.min = s.times > 0 and top or 0, best, 10 end
+	end
 	return encode(order)
 end
 

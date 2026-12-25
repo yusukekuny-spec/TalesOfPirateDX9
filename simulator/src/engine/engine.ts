@@ -31,6 +31,8 @@ export interface RollInfo {
   bonus: Bonus;
   min: number;
   max: number;
+  /** Best quality from monsters and quests; more only comes from special boxes and exchanges. */
+  usual: number;
   /** Rolled on every drop; the others share the places that are left. */
   always: boolean;
 }
@@ -82,6 +84,8 @@ export function forgeValue(gear: Gear): number {
 
 export const CLOAK_ITEM = 9604;
 
+const within = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
+
 /** All calculations. The numbers come from the server's own scripts, run by `LuaRun`. */
 export class Engine {
   readonly items: Map<number, Item>;
@@ -91,7 +95,8 @@ export class Engine {
   readonly forgeable: Set<number>;
   readonly data: GameData;
   private readonly run: LuaRun;
-  private readonly rollCache = new Map<number, RollInfo[]>();
+  /** The scripts only look at the type and whether the level is above 10. */
+  private readonly rollCache = new Map<string, { id: number; min: number; max: number; usual: number; always: boolean }[]>();
 
   constructor(data: GameData, run: LuaRun) {
     this.data = data;
@@ -106,6 +111,7 @@ export class Engine {
       const item = this.items.get(id);
       return item && g.attr ? [{ ...g, item }] : [];
     });
+    this.limits = this.readLimits();
     this.forgeable = new Set(this.ask<number[]>('SIM.forgeable()'));
   }
 
@@ -223,26 +229,49 @@ export class Engine {
 
   /** Bonuses that this item can be found with. */
   rolls(item: Item): RollInfo[] {
-    let r = this.rollCache.get(item.id);
-    if (!r) {
-      const list = item.instanced && item.id !== CLOAK_ITEM
-        ? this.ask<{ id: number; min: number; max: number; always: boolean }[]>(`SIM.rolls(${toLua(this.record(item))}, 150)`)
-        : [];
-      r = list.flatMap(({ id, ...x }) => {
-        const bonus = BONUS[id - VAL];
-        const range = bonus && item.flat[bonus];
-        return range && range[0] !== range[1] ? [{ bonus, ...x }] : [];
-      });
-      this.rollCache.set(item.id, r);
+    if (!item.instanced || item.id === CLOAK_ITEM) return [];
+    const key = `${item.type}/${item.level > 10}`;
+    let list = this.rollCache.get(key);
+    if (!list) {
+      list = this.ask<{ id: number; min: number; max: number; usual: number; always: boolean }[]>(`SIM.rolls(${toLua(this.record(item))}, 60)`);
+      this.rollCache.set(key, list);
     }
-    return r;
+    return list.flatMap(({ id, min, max, usual, always }) => {
+      const bonus = BONUS[id - VAL];
+      const range = bonus && item.flat[bonus];
+      return range && range[0] !== range[1] ? [{ bonus, min, max, usual, always }] : [];
+    });
   }
 
-  /** A fresh item: the bonuses that every drop has at their best, the optional ones left out. */
+  /** A fresh item: the bonuses that every drop has as good as monsters drop them, the optional ones left out. */
   newGear(item: Item): Gear {
     const roll: Gear['roll'] = {};
-    for (const r of this.rolls(item)) if (r.always) roll[r.bonus] = r.max;
+    for (const r of this.rolls(item)) if (r.always) roll[r.bonus] = r.usual;
     return { id: item.id, roll, sockets: 0, gems: [], level: item.id === CLOAK_ITEM ? 1 : 0 };
+  }
+
+  /** Brings the enhancements of an item back to what the server allows. */
+  tidyGear(gear: Gear): Gear {
+    const item = this.items.get(gear.id)!;
+    const roll: Gear['roll'] = {};
+    // Bonuses that every drop has come first, so that they never fall to the limit.
+    const rolls = [...this.rolls(item)].sort((a, b) => Number(b.always) - Number(a.always));
+    let free = MAX_ROLLS;
+    for (const r of rolls) {
+      const pct = gear.roll[r.bonus] ?? (r.always ? r.usual : undefined);
+      if (pct === undefined || free-- <= 0) continue;
+      roll[r.bonus] = Math.round(within(pct, r.min, r.max));
+    }
+    const { sockets: most, upgrade, cloak } = this.limits;
+    const sockets = Math.round(within(gear.sockets, 0, most));
+    const fit = this.gemsFor(item);
+    const gems: SocketGem[] = [];
+    for (const g of gear.gems) {
+      const info = fit.find((f) => f.no === g.gem);
+      if (info && gems.length < sockets && !gems.some((x) => x.gem === g.gem)) gems.push({ gem: g.gem, level: Math.round(within(g.level, 1, info.max)) });
+    }
+    const level = item.id === CLOAK_ITEM ? within(gear.level, 1, cloak) : this.canForge(item) ? within(gear.level, 0, upgrade) : 0;
+    return { id: gear.id, roll, sockets, gems, level: Math.round(level) };
   }
 
   canForge = (item: Item) => this.forgeable.has(item.type);
@@ -256,8 +285,9 @@ export class Engine {
   /** Chance of raising an item from this upgrade level to the next. */
   upgradeChance = (level: number) => this.ask<number>(`SIM.rate('ApparelUpg_Success_Rate', nil, ${level})`);
   cloakChance = (level: number) => Number(this.run(`return tostring(Server.Cloak.Rate[${level}] or 0)`));
-  limits = () =>
-    this.ask<{ sockets: number; socketCost: number; upgrade: number; upgradeCost: number; cloak: number }>(
+  readonly limits: { sockets: number; socketCost: number; upgrade: number; upgradeCost: number; cloak: number };
+  private readLimits = () =>
+    this.ask<Engine['limits']>(
       'SIM.encode({ sockets = Server.Socket.Limit, socketCost = Server.Socket.Cost, upgrade = Server.Equipment.Upgrade.Limit, upgradeCost = Server.Equipment.Upgrade.Cost, cloak = Server.Cloak.Level })',
     );
 
