@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { BONUS } from '../../simulator/src/data.ts';
 import { CLIENT, FileIndex, readTable, SERVER } from '../../simulator/convert/paths.ts';
+import { readable } from './text.ts';
 import { ATTRS, type Being, type Hair, type Item, type Range, type Ship, type ShipPart, type Skill, type State } from '../app/types.ts';
 
 const server = new FileIndex(SERVER, true);
@@ -30,7 +31,7 @@ const range = (s: string | undefined): Range => {
   const v = ints(s);
   return [v[0], v[1] ?? v[0]];
 };
-export const clean = (s: string | undefined) => (!s || s === '0' ? '' : s.replaceAll('_', ' ').replace(/\s+/g, ' ').trim());
+export const clean = (s: string | undefined) => (!s || s === '0' ? '' : readable(s).replaceAll('_', ' ').replace(/\s+/g, ' ').trim());
 /** Pairs written as "id,count"; id 0 is an empty place. */
 const pairs = (cells: string[]) => cells.map(range).filter(([id, n]) => id > 0 && n > 0);
 
@@ -88,17 +89,20 @@ export function readSkills(): Skill[] {
     points: int(r[13]),
     weapons: [...new Set([r[4], r[5]].flatMap((s) => s.split(';').map((p) => ints(p))).filter((v) => v[0] === 1 && v[1] > 0).map((v) => v[1]))],
     distance: int(r[16]), state: int(r[32]), sp: [], cooldown: [], energy: [], endure: [],
-    text: clean(r[70]), effect: clean(r[71]), cost: clean(r[72]), books: [],
+    text: clean(r[70]), effect: clean(r[71]), cost: clean(r[72]), books: [], bookLevel: 0,
   }));
 }
 /** Script functions that give a skill's costs per level: SP, cooldown, energy, durability. */
 export const skillScripts = () =>
   table('skillinfo.txt').filter((r) => r.length > 60).map((r) => [int(r[0]), r[24], r[44], r[26], r[25]] as const);
 
+/** The functions that a skill runs when it starts, ends or touches somebody. */
+export const skillEffects = () => table('skillinfo.txt').filter((r) => r.length > 60).map((r) => [int(r[0]), r.slice(22, 32).filter((f) => /^[A-Za-z]\w*$/.test(f))] as const);
+
 export function readStates(): State[] {
   return table('skilleff.txt').filter((r) => r.length > 33).map((r) => ({
     id: int(r[0]), name: clean(r[1]), icon: (ints(r[32]).length && r[32].split(',')[0].toLowerCase().replace(/^0$/, '')) || '', text: clean(r[33]),
-    can: r.slice(8, 20).map(int),
+    can: r.slice(8, 20).map(int), skills: [], items: [],
   }));
 }
 

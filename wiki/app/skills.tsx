@@ -1,14 +1,25 @@
 /** Classes, skills and the effects they leave behind. */
-import { useMemo } from 'preact/hooks';
-import { game, items } from './game.ts';
+import { useMemo, useState } from 'preact/hooks';
+import { game } from './game.ts';
 import { useKept, type Route } from './router.ts';
 import type { Skill } from './types.ts';
 import { BeingLink, BODIES, Choice, className, Facts, finder, Icon, ItemLink, Page, Rich, Section, Select, SkillLink, StateName, Table, typeName, useFind, whole } from './ui.tsx';
 
 const forAll = (s: Skill) => s.jobs.some(([j]) => j < 0);
 /** Level at which a player can learn it: the book's, where the table names none. */
-const from = (s: Skill) => (s.level > 0 ? s.level : Math.min(...s.books.map((b) => items.get(b)?.level || Infinity)));
+const from = (s: Skill) => (s.level > 0 ? s.level : s.bookLevel || Infinity);
 const level = (s: Skill) => (Number.isFinite(from(s)) ? from(s) : '');
+/** Skills and items that put an effect on somebody, the first few until all are wanted. */
+function From({ skills, items: from }: { skills: number[]; items: number[] }) {
+  const [all, setAll] = useState(false);
+  const list = [...skills.map((k) => <SkillLink id={k} />), ...from.map((k) => <ItemLink id={k} size={20} />)];
+  return (
+    <>
+      {(all ? list : list.slice(0, 4)).map((x, i) => <span class="block" key={i}>{x}</span>)}
+      {list.length > 4 && !all ? <button type="button" class="quiet" onClick={() => setAll(true)}>{`and ${list.length - 4} more`}</button> : null}
+    </>
+  );
+}
 const learnable = (s: Skill) => s.books.length > 0;
 const KIND: Record<number, string> = { 0: 'Basic', 1: 'Active', 2: 'Passive' };
 
@@ -48,6 +59,7 @@ export function SkillPage({ route }: { route: Route }) {
   const top = Math.max(...s.jobs.map(([, n]) => n), 0);
   const changes = (l: number[]) => l.some((v) => v);
   const next = game.skills.filter((x) => x.needs.some(([n]) => n === s.id));
+  const puts = game.states.filter((x) => x.skills.includes(s.id));
   const users = game.beings.filter((b) => b.skills.some(([k, share]) => k === s.id && share > 0));
   const table: [string, number[], string][] = [['SP', s.sp, ''], ['Cooldown', s.cooldown, ' s'], ['Energy', s.energy, ''], ['Durability', s.endure, '']];
   const shown = table.filter(([, l]) => changes(l));
@@ -58,13 +70,14 @@ export function SkillPage({ route }: { route: Route }) {
       {s.cost ? <p><Rich text={s.cost} /></p> : null}
       <Facts list={[
         ['Classes', forAll(s) ? 'All' : s.jobs.map(([j, n]) => `${className(j)} (up to level ${n})`).join(', ')],
-        level(s) !== '' && ['Character level', level(s)],
+        level(s) !== '' && ['Character level', s.level > 0 ? level(s) : <>{level(s)} <small class="fog">says its book; the server does not check it</small></>],
         s.points > 0 && learnable(s) && ['Skill points per level', s.points],
         s.needs.length > 0 && ['Needs', s.needs.map(([k, n], i) => <span key={k}>{i ? ', ' : ''}<SkillLink id={k} /> level {n}</span>)],
         next.length > 0 && ['Opens', next.map((k, i) => <span key={k.id}>{i ? ', ' : ''}<SkillLink id={k.id} /></span>)],
         s.weapons.length > 0 && ['With', s.weapons.map(typeName).join(', ')],
         s.distance > 0 && ['Reach', whole(s.distance)],
         s.state > 0 && ['Leaves the effect', <StateName id={s.state} />],
+        puts.length > 0 && ['Effect', puts.map((x, i) => <span key={x.id}>{i ? ', ' : ''}<StateName id={x.id} /></span>)],
         s.books.length > 0 && ['Skill book', s.books.map((b) => <span class="block" key={b}><ItemLink id={b} /></span>)],
       ]} />
       {levels > 0 && shown.length ? (
@@ -86,11 +99,6 @@ const CAN = ['move', 'use skills', 'attack', 'trade', 'use items', 'be attacked'
 export function StateList({ route }: { route: Route }) {
   const [text, box] = useFind('states', route.query);
   const rows = useMemo(() => { const find = finder(text); return game.states.filter((s) => find(s.name, s.id)); }, [text]);
-  const givers = useMemo(() => {
-    const m = new Map<number, number[]>();
-    for (const s of game.skills) if (s.state) m.set(s.state, [...(m.get(s.state) ?? []), s.id]);
-    return m;
-  }, []);
   return (
     <Page title="Effects" sub="Everything that skills, items and places can put on a character">
       <div class="filters">{box}</div>
@@ -99,7 +107,7 @@ export function StateList({ route }: { route: Route }) {
           { key: 'name', name: 'Effect', show: (s) => <span class="thing">{s.icon ? <Icon name={s.icon} label={s.name} size={28} /> : null}<span>{s.name}</span></span>, sort: (s) => s.name },
           { key: 'text', name: 'What it does', show: (s) => <Rich text={s.text} /> },
           { key: 'can', name: 'While it lasts', show: (s) => { const no = CAN.filter((c, i) => c && !s.can[i]); return no.length ? `cannot ${no.join(', ')}${s.can[8] ? '' : '; invisible'}` : s.can[8] ? '' : 'invisible'; } },
-          { key: 'from', name: 'From', show: (s) => (givers.get(s.id) ?? []).slice(0, 4).map((k, i) => <span key={k}>{i ? ', ' : ''}<SkillLink id={k} /></span>) },
+          { key: 'from', name: 'From', show: (s) => <From key={s.id} skills={s.skills} items={s.items} /> },
           { key: 'id', name: 'ID', num: true, show: (s) => s.id, sort: (s) => s.id },
         ]}
       />

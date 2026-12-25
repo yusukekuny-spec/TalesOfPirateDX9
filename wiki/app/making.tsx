@@ -6,7 +6,7 @@ import { Model } from './model.tsx';
 import { useKept, type Route } from './router.ts';
 import { SHIP_ATTRS, type Hair, type MallPack, type Recipe, type Ship } from './types.ts';
 import {
-  ATTR_NAMES, BeingLink, BODIES, Choice, classNames, Facts, finder, gold, Icon, ItemLink, NpcLink, Page, percent, plural, Rich, Section, Select, span, Table, typeName, useFind, whole,
+  ATTR_NAMES, BeingLink, BODIES, bonusLines, Choice, classNames, Facts, finder, gold, ItemLink, NpcLink, Page, percent, plural, Rich, Section, Select, span, Table, typeName, useFind, whole,
 } from './ui.tsx';
 
 /** NPCs whose conversation offers one of these services. */
@@ -118,7 +118,7 @@ export function HairList() {
       <Choice label="Character" value={body} options={[1, 2, 3, 4].map((b) => ({ value: b, name: BODIES[b] }))} onChange={setBody} />
       <Table<Hair>
         key={body} id="hair" rows={rows} rowKey={(h) => h.id} columns={[
-          { key: 'name', name: 'Style', show: (h) => { const i = items.get(h.item); return <span class="thing"><Icon name={i?.icon ?? ''} label={h.name} size={40} /><span>{h.name}</span></span>; }, sort: (h) => h.name },
+          { key: 'name', name: 'Style', show: (h) => (items.has(h.item) ? <a href={`#/item/${h.item}`}>{h.name}</a> : h.name), sort: (h) => h.name },
           { key: 'colour', name: 'Colour', show: (h) => h.colour, sort: (h) => h.colour },
           { key: 'needs', name: 'Takes', show: (h) => h.needs.map(([i, n]) => <span class="block" key={i}><ItemLink id={i} count={n} size={20} /></span>) },
           { key: 'money', name: 'Gold', num: true, show: (h) => whole(h.money), sort: (h) => h.money },
@@ -209,8 +209,8 @@ export function Mounts() {
   return (
     <Page title="Mounts" sub={plural(game.mounts.length, 'mount')}>
       <Table id="mounts" rows={game.mounts} start="name" rowKey={(m) => m.id} columns={[
-        { key: 'name', name: 'Mount', show: (m) => m.name, sort: (m) => m.name }, { key: 'item', name: 'Item', show: (m) => <ItemLink id={m.item} size={36} />, sort: (m) => itemName(m.item) },
-        { key: 'text', name: 'About', show: (m) => { const i = items.get(m.item); return i ? <>{i.text}{i.does.map((d, k) => <span class="block" key={k}><Rich text={d} /></span>)}</> : ''; } },
+        { key: 'name', name: 'Mount', show: (m) => { const b = items.get(m.item)?.effect ?? 0; return beings.has(b) ? <a href={`#/monster/${b}`}>{m.name}</a> : m.name; }, sort: (m) => m.name }, { key: 'item', name: 'Item', show: (m) => <ItemLink id={m.item} size={36} />, sort: (m) => itemName(m.item) },
+        { key: 'speed', name: 'Bonuses', show: (m) => { const i = items.get(m.item); return i ? bonusLines(i).map(([name, value]) => `${name} ${value}`).join(', ') : ''; } },
       ]} />
     </Page>
   );

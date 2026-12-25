@@ -6,7 +6,8 @@ import { CLIENT, FileIndex, REPO, SERVER } from '../../simulator/convert/paths.t
 import type {
   Game, GameMap, Gate, Gem, Goal, MallPack, Npc, Outcome, Page, Quest, Recipe, Report, Rule, Shop, Systems, Trade,
 } from '../app/types.ts';
-import { clean, clientTable, clientText, hasTable, int, readBeings, readHairs, readItems, readShips, readSkills, readStates, skillScripts, table } from './tables.ts';
+import { clean, clientTable, clientText, hasTable, int, readBeings, readHairs, readItems, readShips, readSkills, readStates, skillEffects, skillScripts, table } from './tables.ts';
+import { readable } from './text.ts';
 import { loadWorld, type World } from './world.ts';
 
 type Lua = Record<string, any>;
@@ -22,11 +23,10 @@ export const CLASSES: [number, string, number][] = [
 
 /** Dialogue marks: `_` and `<n>` break lines, `<t>` indents, `<r…>`, `<b…>`, `<j…>` colour a phrase. */
 export const dialogue = (s: unknown) =>
-  String(s ?? '').replaceAll('_', ' ').replace(/<n>/g, '\n').replace(/<t>/g, '').replace(/<[a-z]([^<>]*)>/g, '$1')
-    .replaceAll('\u00a1\u00ad', '…').replaceAll('\u00a1\u00af', '’').replaceAll('\u00a1\u00ae', '‘').replaceAll('\u00a1\u00b0', '“').replaceAll('\u00a1\u00b1', '”')
+  readable(String(s ?? '')).replaceAll('_', ' ').replace(/<n>/g, '\n').replace(/<t>/g, '').replace(/<[a-z]([^<>]*)>/g, '$1').replace(/<[a-z]([^<>]*)>/g, '$1')
+    // Marks that somebody forgot to close or to open.
+    .replace(/<[bjrt](?=[\s(A-Z])/g, '').replace(/^([^<]*[\w).!?'"])>/gm, '$1')
     .replace(/ *\n */g, '\n').replace(/[ \t]+/g, ' ').trim();
-/** Text that was typed in Chinese and cannot be read here any more. */
-const garbled = (s: string) => (s.match(/[\u0080-\u00ff]/g)?.length ?? 0) > Math.max(3, s.length * 0.15);
 
 const rule = (e: Lua): Rule | null => {
   const name = e?.func?.fn;
@@ -112,7 +112,19 @@ export async function buildGame(log: (text: string) => void): Promise<Built> {
     s.energy = useful(c.energy);
     s.endure = useful(c.endure);
     s.books = [...entries(books), ...entries(lifeBooks)].filter(([, b]) => b.Skill === s.id).map(([id]) => id).filter((id) => itemById.has(id));
+    s.bookLevel = Math.max(0, ...s.books.map((id) => Number(/Level Requirement: *Lv *(\d+)/i.exec(itemById.get(id)!.text)?.[1] ?? 0)));
   }
+
+  // --- Which skills and items put an effect on somebody -------------------------------------------
+  const stateById = new Map(states.map((s) => [s.id, s]));
+  const bodies = new Map(world.read('script/calculate/skilleffect.lua').split(/^function /m).slice(1).map((f) => [f.slice(0, f.search(/\W/)), f]));
+  for (const [id, functions] of skillEffects()) {
+    for (const f of functions) for (const m of (bodies.get(f) ?? '').matchAll(/^[^\n-]*(?:AddState *\([^,]+,[^,]+,|SetRangeState *\() *(\w+)/gm)) {
+      const state = stateById.get(/^\d+$/.test(m[1]) ? Number(m[1]) : (world.get<number | null>(m[1]) ?? 0));
+      if (state && !state.skills.includes(id) && skills.some((s) => s.id === id)) state.skills.push(id);
+    }
+  }
+  for (const i of items) for (const d of i.does) for (const m of d.matchAll(/\{state:(\d+)\}/g)) stateById.get(Number(m[1]))?.items.push(i.id);
 
   // --- NPCs, shops, trades ------------------------------------------------------------------------
   const setups = world.get<Record<string, Lua>>('WIKI.npcs');
@@ -208,6 +220,22 @@ export async function buildGame(log: (text: string) => void): Promise<Built> {
     quests.filter((q) => ![...q.starts, ...q.ends].some((s) => s.npcs.length)).map((q) => `${q.name} (${q.id})`));
   say('Shops that sell items that do not exist', 'The shop lists an item number that is not in the item table.',
     [...new Set(npcs.flatMap((n) => (n.shop?.tabs ?? []).flatMap((t) => t.goods.filter((g) => !reach(g.id)).map((g) => `${n.name}: item ${g.id}`))))]);
+  const gone = (l: [number, ...unknown[]][]) => l.map(([i]) => i).filter((i) => !itemById.has(i) && i > 0);
+  say('Chests that hold items that do not exist', 'Whoever draws one of these gets nothing.',
+    items.flatMap((i) => [...new Set(gone(i.opens.flatMap((o) => o.items)))].map((x) => `${label(i.id)}: item ${x}`)));
+  say('Trades with items that do not exist', 'The NPC offers the trade, but it cannot be made or gives nothing.',
+    [...new Set(npcs.flatMap((n) => n.trades.flatMap((t) => gone([...t.takes, ...t.gives]).map((x) => `${n.name}, ${t.name}: item ${x}`))))]);
+  say('Recipes with items that do not exist', 'The recipe makes or needs an item number that is not in the item table.',
+    [...new Set(recipes.flatMap((r) => [r.makes, ...r.needs.map(([i]) => i)].filter((i) => i > 0 && !itemById.has(i)).map((i) => `${itemById.get(r.makes)?.name ?? 'Unknown result'} (${r.kind}, level ${r.level}): item ${i}`)))]);
+  say('Quests about things that do not exist', 'A goal, an action or a reward names an item or a monster that is not in the tables.',
+    quests.flatMap((q) => {
+      const acts = [...q.starts, ...q.ends].flatMap((s) => s.acts).concat(q.prize).filter((a) => a[0] === 'GiveItem' || a[0] === 'TakeItem').map((a) => a[1] as number);
+      const lost = [...acts, ...q.goals.filter((x) => x.kind === 'item').map((x) => x.id)].filter((i) => i > 0 && !itemById.has(i)).map((i) => `item ${i}`);
+      const none = q.goals.filter((x) => x.kind === 'kill' && !beings.some((b) => b.id === x.id)).map((x) => `monster ${x.id}`);
+      return [...new Set([...lost, ...none])].map((x) => `${q.name} (${q.id}): ${x}`);
+    }));
+  say('Creatures with skills that do not exist', 'The monster table gives them a skill that is not in the skill table, so they never use it.',
+    beings.flatMap((b) => b.skills.filter(([k, share]) => share > 0 && !skills.some((s) => s.id === k)).map(([k]) => `${b.name} (${b.id}): skill ${k}`)));
   say('Script files with errors', 'These server scripts did not load completely.', world.errors());
   for (const b of beings) {
     b.drops = b.drops.filter(([i]) => reach(i));
@@ -227,7 +255,7 @@ export async function buildGame(log: (text: string) => void): Promise<Built> {
 
   const game: Game = {
     items, beings, npcs, quests, skills, states, maps, areas, recipes, mall, ships, shipParts: parts, hairs, mounts, gems, itemTypes, records, systems,
-    help, tips: clientText('txt/tips.tx').split(/\r?\n/).map((t) => t.trim()).filter(Boolean), music, missing: { icons: noIcon.map((i) => i.icon) },
+    help, tips: clientText('txt/tips.tx').split(/\r?\n/).map((t) => t.trim()).filter(Boolean), music, missing: { icons: [...new Set([...items, ...skills, ...states].map((x) => x.icon).filter((x) => x && !icons.find(`${x}.png`)))] },
     report: { counts: {}, notes },
   };
   return { game, mapNames: folders };
@@ -487,7 +515,7 @@ function readGate(g: Lua, source: string): Gate | null {
     hours = Array.from({ length: 24 }, (_, h) => h).filter((h) => (((h - first) * 60) % every + every) % every === 0);
   }
   const check = source.match(/function check_can_enter_[\s\S]*?\nend/)?.[0] ?? '';
-  const lines = [...check.matchAll(/(?:SystemNotice|PopupNotice|HelpInfoX?)\([^"\n]*"([^"\n]*)"\s*\)/g)].map((m) => dialogue(m[1])).filter((s) => s && !garbled(s));
+  const lines = [...check.matchAll(/(?:SystemNotice|PopupNotice|HelpInfoX?)\([^"\n]*"([^"\n]*)"\s*\)/g)].map((m) => dialogue(m[1])).filter(Boolean);
   return {
     from: String(g.from).toLowerCase(), at: list(g.at), hours: hours.length === 24 ? [] : hours, every: words(t[1]), open: words(t[2]), close: words(t[3]),
     levels: g.levels && !(g.levels[0] <= 1 && g.levels[1] >= 100) ? [g.levels[0], g.levels[1]] : null, item: g.item ?? 0, notes: [...new Set(lines)],

@@ -1,11 +1,13 @@
 // Builds the wiki into `site/`:  node build.mjs [data|models|page]   (everything without a choice)
 import { build } from 'esbuild';
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const only = process.argv[2];
+/** start.sh compares these files with the sources to see what is out of date. */
+const stamp = (name, done) => (done ? writeFileSync(join(here, `site/.${name}`), new Date().toISOString()) : rmSync(join(here, `site/.${name}`), { force: true }));
 if (only && !['data', 'models', 'page'].includes(only)) {
   console.error('Usage: node build.mjs [data|models|page]');
   process.exit(1);
@@ -25,6 +27,7 @@ const shared = {
 
 if (!only || only === 'page') {
   log('Building the page');
+  stamp('page', false);
   mkdirSync(join(here, 'site'), { recursive: true });
   await build({
     absWorkingDir: here, entryPoints: ['app/main.tsx'], outfile: 'site/page.js', bundle: true, minify: true, format: 'iife', target: 'es2022', jsx: 'automatic', jsxImportSource: 'preact', nodePaths: modules, logLevel: 'warning',
@@ -34,13 +37,15 @@ if (!only || only === 'page') {
   });
   await build({ absWorkingDir: here, entryPoints: ['app/page.css'], outfile: 'site/page.css', minify: true, logLevel: 'warning' });
   copyFileSync(join(here, 'app/index.html'), join(here, 'site/index.html'));
+  stamp('page', true);
 }
 if (only !== 'page') {
+  stamp('data', false);
   await build({
     absWorkingDir: here, entryPoints: ['build/main.ts'], outfile: '.build/main.mjs', bundle: true, platform: 'node', format: 'esm', external: ['sharp', 'wasmoon'], loader: { '.lua': 'text' }, nodePaths: modules, logLevel: 'warning',
   });
   const { buildAll, buildOnlyModels } = await import(pathToFileURL(join(here, '.build/main.mjs')).href);
   await (only === 'models' ? buildOnlyModels : buildAll)(log, !only);
+  if (!only) stamp('data', true);
 }
-writeFileSync(join(here, 'site/.built'), new Date().toISOString());
 log('Done');

@@ -190,6 +190,8 @@ export interface Skill {
   effect: string;
   cost: string;
   books: number[];
+  /** The level that its book names; the server does not check it. */
+  bookLevel: number;
 }
 
 export interface State {
@@ -199,6 +201,9 @@ export interface State {
   text: string;
   /** One flag per restriction, in the order of `CAN`. */
   can: number[];
+  /** What puts it on somebody. */
+  skills: number[];
+  items: number[];
 }
 
 export interface GameMap {

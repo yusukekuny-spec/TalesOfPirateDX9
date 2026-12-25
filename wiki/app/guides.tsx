@@ -20,7 +20,7 @@ function Forging() {
   return (
     <>
       <Section title="Opening gem sockets">
-        <p>Equipment takes up to {s.socketLimit} gems, each in its own socket. Opening one uses an <L id={890} />, an <L id={891} /> and gold: {[1, 2, 3].map((n) => gold(n * s.socketCost)).join(' for the first, ').replace(' for the first, ', ' for the first, ')}. It always works.</p>
+        <p>Equipment takes up to {s.socketLimit} gems, each in its own socket. Opening one uses an <L id={890} />, an <L id={891} /> and gold: {['first', 'second', 'third'].slice(0, s.socketLimit).map((nth, n) => `${gold((n + 1) * s.socketCost)} for the ${nth}`).join(', ')}. It always works.</p>
         <Served does={['OpenMilling']} />
       </Section>
       <Section title="Setting gems">
