@@ -194,7 +194,8 @@ export class Rig {
     const options = this.options;
     const passed = p.first + Math.min(p.time, length) * FPS;
     while (p.fired < p.keys.length && passed >= p.keys[p.fired]) {
-      options.onKey?.(p.fired++);
+      const key = p.fired++;
+      options.onKey?.(key);
       if (this.playing !== p) return;
     }
     if (p.time >= length) {

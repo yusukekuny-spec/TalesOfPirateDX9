@@ -24,8 +24,12 @@ async function prepare(bundle: EffectBundle): Promise<Map<string, Shape>> {
   return shapes;
 }
 
+/** Seconds after which an effect that was started once is ended: a few files hold emitters without an end. */
+const LONGEST = 10;
+
 /** A running particle file: port of `CMPPartCtrl`. */
 class Controller {
+  private left = Infinity;
   readonly systems: ParticleSystem[];
   readonly ribbons: Ribbon[];
 
@@ -35,6 +39,7 @@ class Controller {
   }
 
   play(loop: boolean) {
+    this.left = loop ? Infinity : LONGEST;
     for (const s of this.systems) s.play(loop);
     for (const r of this.ribbons) r.play();
   }
@@ -69,6 +74,8 @@ class Controller {
   }
 
   update(dt: number, points: PointSource | null) {
+    this.left -= dt;
+    if (this.left <= 0) this.stop();
     for (const s of this.systems) s.update(dt);
     if (points) for (const r of this.ribbons) r.update(dt, points);
   }

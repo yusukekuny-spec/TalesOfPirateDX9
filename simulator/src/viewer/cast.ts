@@ -40,14 +40,11 @@ export class Caster {
     });
   }
 
-  /** The first pose of the skill that this character can do. */
+  /** One of the skill's poses that this character can do; a few have none, then a normal attack stands in. */
   private pose(skill: Skill): number | null {
-    const able = skill.poses.filter((p) => this.stage.character.canPose(p));
-    return able.length ? able[this.count % able.length] : null;
-  }
-
-  canPlay(skill: Skill) {
-    return this.pose(skill) !== null;
+    const can = (p: number) => this.stage.character.canPose(p);
+    const able = skill.poses.filter(can);
+    return able.length ? able[this.count % able.length] : ([7, 8, 9].find(can) ?? null);
   }
 
   play(skill: Skill, info: CastInfo): boolean {
@@ -56,10 +53,16 @@ export class Caster {
     if (pose === null) return false;
     this.count++;
     this.frame(skill, info, BEGIN);
+    let struck = false;
     return character.play(pose, {
       loop: false,
-      onKey: () => this.frame(skill, info, 0),
+      onKey: () => {
+        struck = true;
+        this.frame(skill, info, 0);
+      },
       onEnd: () => {
+        // A few movements have no key frame; the effect then comes at their end.
+        if (!struck) this.frame(skill, info, 0);
         this.frame(skill, info, END);
         info.onEnd?.();
       },

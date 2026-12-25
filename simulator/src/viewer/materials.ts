@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import type { ModelMaterial } from '../model-meta.ts';
 import { loadTexture } from './assets.ts';
 
-/** D3DBLEND values as they stand in the game files. */
+/**
+ * D3DBLEND values as they stand in the game files. The game draws to a screen without
+ * transparency, so "destination alpha" is always 1 there; the canvas here is see-through
+ * where nothing solid was drawn, and the real factor would wipe out the glow behind.
+ */
 const D3D_BLEND: Record<number, THREE.BlendingDstFactor> = {
   1: THREE.ZeroFactor,
   2: THREE.OneFactor,
@@ -10,8 +14,8 @@ const D3D_BLEND: Record<number, THREE.BlendingDstFactor> = {
   4: THREE.OneMinusSrcColorFactor,
   5: THREE.SrcAlphaFactor,
   6: THREE.OneMinusSrcAlphaFactor,
-  7: THREE.DstAlphaFactor,
-  8: THREE.OneMinusDstAlphaFactor,
+  7: THREE.OneFactor,
+  8: THREE.ZeroFactor,
   9: THREE.DstColorFactor,
   10: THREE.OneMinusDstColorFactor,
 };
@@ -22,7 +26,7 @@ export function setBlend(m: THREE.Material, src: number, dest: number) {
   m.blendEquation = THREE.AddEquation;
   m.blendSrc = (D3D_BLEND[src] ?? THREE.OneFactor) as THREE.BlendingSrcFactor;
   m.blendDst = D3D_BLEND[dest] ?? THREE.ZeroFactor;
-  // The page behind the canvas must not shine through: keep the frame opaque.
+  // Leave the canvas as see-through as it was: glows then add to the page behind it.
   m.blendSrcAlpha = THREE.ZeroFactor;
   m.blendDstAlpha = THREE.OneFactor;
 }
