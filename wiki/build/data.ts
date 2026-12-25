@@ -127,7 +127,7 @@ export async function buildGame(log: (text: string) => void): Promise<Built> {
     };
   });
 
-  const quests = readQuests(missions, setups, npcs);
+  const quests = readQuests(world, missions, setups, npcs);
   log(`${quests.length} quests, ${npcs.length} NPCs`);
 
   // --- Maps ---------------------------------------------------------------------------------------
@@ -170,7 +170,7 @@ export async function buildGame(log: (text: string) => void): Promise<Built> {
         const [tx, ty] = spot(r[6]);
         return { x, y, to: r[5].toLowerCase(), tx, ty, name: clean(r[8]) };
       }),
-      finds: finds.filter((e) => same(e[0], f)).map(([, title, being, x, y, item, count, time]) => ({ name: dialogue(title), being, x: x / 100, y: y / 100, item, count, seconds: time / 1000 })),
+      finds: finds.filter((e) => same(e[0], f)).map(([, title, being, x, y, item, count, time]) => ({ name: dialogue(title), being, x: x / 100, y: y / 100, item, count, seconds: time })),
       berths: berths.filter((b) => same(b[0], f)).map(([, title, x, y, berth]) => ({ name: dialogue(title), x: x / 100, y: y / 100, berth: berthNames[berth - 1] ?? '' })),
       weather: weather.filter((w) => same(w[0], f)).map(([, kind, , , x, y, w, h]) => ({ kind, x, y, w, h })),
       points: points.get(id) ?? [],
@@ -324,7 +324,23 @@ function goals(raw: any): Goal[] {
 const PRIZES = ['GiveItem', 'AddMoney', 'AddCredit', 'AddLifeExp', 'AddPetExp'];
 const prizes = (raw: any): Rule[] => list(raw).filter((p) => p && p.tp !== undefined).map((p): Rule => (p.tp === 0 ? ['GiveItem', p.p1, p.p2 || 1] : [PRIZES[p.tp] ?? 'GiveItem', p.p1]));
 
-function readQuests(missions: Record<string, Lua>, setups: Record<string, Lua>, npcs: Npc[]): Quest[] {
+/** Quest actions written as code that hand over items; the rest only keep notes or show messages. */
+const HANDOVER = new Set([
+  'GiveXinZhuangBei', 'AddChaItem1', 'AddChaItem2', 'AddChaItem3', 'AddChaItem4', 'AddChaItem5', 'Givecrab', 'GiveNSDX', 'AddReadingBook', 'AddChaHJ', 'ShuangZiSS', 'ShuangZiHD', 'JINNiuSS', 'JINNiuHD',
+]);
+function actions(world: World, raw: any): Rule[] {
+  return rules(raw).flatMap((r): Rule[] => {
+    if (!HANDOVER.has(r[0])) return [r];
+    const args = r.slice(1).filter((v) => typeof v === 'number');
+    const key = `${r[0]} ${args.join(' ')}`;
+    const npc = /^(Add|GiveNSDX|ShuangZi|JINNiu)/.test(r[0]) ? ', 0' : '';
+    world.call(`if not WIKI.acts['${key}'] then WIKI.act('${key}', '${r[0]}'${npc}${args.map((a) => `, ${a}`).join('')}) end`);
+    const given = outcomes(world.get<Lua[][]>(`WIKI.acts['${key}'] or {}`)[0]).flatMap((o) => o.items.map(([id, n]): Rule => (o.job ? ['GiveFor', id, n, o.job] : ['GiveItem', id, n])));
+    return given.length ? given : [r];
+  });
+}
+
+function readQuests(world: World, missions: Record<string, Lua>, setups: Record<string, Lua>, npcs: Npc[]): Quest[] {
   const holders = new Map<number, number[]>();
   for (const n of npcs) for (const sid of list(setups[n.script]?.missions)) holders.set(sid, [...(holders.get(sid) ?? []), n.id]);
   const byId = new Map<number, Quest>();
@@ -345,7 +361,7 @@ function readQuests(missions: Record<string, Lua>, setups: Record<string, Lua>, 
     q.kind = Math.max(q.kind, m.tp ?? 0);
     if (!never(m.begin?.conditions)) {
       const conditions = rules(m.begin?.conditions);
-      q.starts.push({ npcs: at, talk: dialogue(m.begin?.talk), rules: conditions, acts: rules(m.begin?.actions) });
+      q.starts.push({ npcs: at, talk: dialogue(m.begin?.talk), rules: conditions, acts: actions(world, m.begin?.actions) });
       const shut = new Set<number>();
       for (const c of conditions) {
         if (c[0] === 'LvCheck') {
@@ -363,7 +379,7 @@ function readQuests(missions: Record<string, Lua>, setups: Record<string, Lua>, 
       if (!conditions.some((c) => c[0] === 'NoRecord' && c[1] === m.id)) q.repeat = true;
     }
     if (!never(m.result?.conditions) && (closing.length || list(m.result?.actions).length || m.result?.talk)) {
-      q.ends.push({ npcs: at, talk: dialogue(m.result?.talk), rules: closing, acts: rules(m.result?.actions) });
+      q.ends.push({ npcs: at, talk: dialogue(m.result?.talk), rules: closing, acts: actions(world, m.result?.actions) });
     }
     if (!q.goals.length) q.goals = goals(m.need);
     if (!q.help) q.help = dialogue(m.result?.help);
@@ -534,15 +550,18 @@ function readMall(world: World): MallPack[] {
   }));
 }
 
+/** The game's own list of types stops half-way and is partly unreadable, so these names follow what the items are. */
 function readItemTypes(): Record<number, string> {
-  // Names that the table keeps in Chinese or leaves out, after what the items of the type are.
-  const own: Record<number, string> = {
-    0: 'Other', 15: 'Tail', 16: 'Coral', 17: 'Quest prop', 27: 'Tattoo', 28: 'Hair', 29: 'Conch', 31: 'Medicine', 32: 'Blessing', 33: 'Ticket', 36: 'Fairy fruit', 41: 'Common item',
-    43: 'Trade permit', 44: 'Quest token', 45: 'Trade good', 46: 'Rebirth and event item', 47: 'Combining scroll', 49: 'Gem', 50: 'Refining gem', 59: 'Pet', 62: 'Strengthening scroll', 63: 'Strengthening crystal', 90: 'Mount',
+  return {
+    0: 'Internal', 1: 'Sword', 2: 'Greatsword', 3: 'Bow', 4: 'Firegun', 5: 'Blade', 6: 'Boxing gloves', 7: 'Dagger', 9: 'Short staff', 10: 'Hammer', 11: 'Shield',
+    12: 'Arrow', 13: 'Ammunition', 17: 'Repair hammer', 18: 'Axe', 19: 'Pickaxe', 20: 'Headgear', 21: 'Face', 22: 'Armor', 23: 'Gloves', 24: 'Shoes', 25: 'Necklace',
+    26: 'Ring', 27: 'Tattoo', 28: 'Hairstyle', 29: 'Coral', 31: 'Usable item', 34: 'Skill book', 35: 'Life skill book', 36: 'Ticket', 41: 'Common item', 42: 'Quest item',
+    43: 'Vessel deed', 44: 'Wings and auras', 45: 'Commerce permit', 46: 'Medal', 47: 'Gem scroll', 49: 'Gem', 50: 'Refining gem', 51: 'Ship hull', 52: 'Ship bow',
+    53: 'Ship engine', 55: 'Ship propeller', 56: 'Ship logo', 57: 'Pet food', 58: 'Pet fruit and skill', 59: 'Pet', 60: 'Fusion scroll', 61: 'Fusion catalyst',
+    62: 'Strengthening scroll', 63: 'Strengthening crystal', 64: 'Cannon logo', 65: 'Special item', 66: 'Amulet and power', 67: 'Pet egg', 68: 'Chaos manual', 69: 'Blueprint',
+    70: 'Life skill tool', 71: 'Thrown and ship device', 75: 'Lottery ticket', 76: 'Keno ball', 77: 'Spirit', 78: 'Incubate liquid', 80: 'Reset stone', 81: 'Bracelet',
+    82: 'Belt', 83: 'Handguard', 88: 'Cloak', 90: 'Mount',
   };
-  const out: Record<number, string> = {};
-  for (const r of table('itemtype.txt')) if (r[1] && !/[^\x20-\x7e]/.test(r[1])) out[int(r[0])] = r[1];
-  return { ...own, ...out };
 }
 
 function readSystems(world: World): Systems {
