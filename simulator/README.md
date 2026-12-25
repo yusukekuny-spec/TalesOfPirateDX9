@@ -6,14 +6,23 @@ is changed.
 
 ## Start
 
-On Linux, with [Node.js](https://nodejs.org/) 20.19, or 22.12 or newer:
+You need Linux and [Node.js](https://nodejs.org/) 20.19, or 22.12 or newer.
+
+**With a double-click:** double-click `start.sh`. If the file manager asks, choose *Run* or *Run in Terminal*. A terminal window
+opens, and the browser follows when the page is ready. Keep the window open while you use the simulator; closing it stops
+the simulator.
+
+The file manager of GNOME (Ubuntu, Fedora and others) always opens scripts in a text editor. There, right-click `start.sh`
+and choose *Run as a Program*. If that choice is missing, turn on *Executable as Program* in the file's *Properties*.
+
+**In a terminal:**
 
 ```sh
-./start.sh          # or ./start.sh 8080 for another port
+./start.sh          # or ./start.sh 8080 for another port, ./start.sh --no-open to leave the browser alone
 ```
 
-Then open the address it prints (http://localhost:5180/). The first start installs the packages and converts the game files,
-which takes a minute or two and about 130 MB; later starts take seconds.
+The first start installs the packages and converts the game files, which takes a minute or two and about 130 MB; later starts
+take seconds.
 
 The converted files contain the game's art. The simulator is meant to run on your own machine; do not put it on a public
 site unless you hold the rights to that art.
