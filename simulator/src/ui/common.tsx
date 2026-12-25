@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
-import { useContext, useEffect, useState } from 'preact/hooks';
+import { useContext, useLayoutEffect, useState } from 'preact/hooks';
 import type { Bonus, Item } from '../data.ts';
 import { GAME } from '../viewer/assets.ts';
 import type { Store } from './store.ts';
@@ -40,9 +40,10 @@ export function Stepper({ label, value, min, max, onChange, wide }: {
   label: string; value: number; min: number; max: number; onChange: (v: number) => void; wide?: boolean;
 }) {
   const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const commit = () => {
-    const v = Number.parseInt(text, 10);
+  useLayoutEffect(() => setText(String(value)), [value]);
+  // Takes what stands in the field: on a busy page `text` can still be a key press behind.
+  const commit = (typed: string) => {
+    const v = Number.parseInt(typed, 10);
     if (Number.isFinite(v) && v !== value) onChange(Math.min(max, Math.max(min, v)));
     setText(String(value));
   };
@@ -53,9 +54,9 @@ export function Stepper({ label, value, min, max, onChange, wide }: {
       </button>
       <input
         type="text" inputMode="numeric" aria-label={label} value={text}
-        onInput={(e) => setText(e.currentTarget.value)} onBlur={commit}
+        onInput={(e) => setText(e.currentTarget.value)} onBlur={(e) => commit(e.currentTarget.value)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') commit();
+          if (e.key === 'Enter') commit(e.currentTarget.value);
           else if (e.key === 'ArrowUp' && value < max) onChange(value + 1);
           else if (e.key === 'ArrowDown' && value > min) onChange(value - 1);
           else return;

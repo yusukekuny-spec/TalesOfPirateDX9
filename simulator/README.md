@@ -13,7 +13,7 @@ On Linux, with [Node.js](https://nodejs.org/) 20.19, or 22.12 or newer:
 ```
 
 Then open the address it prints (http://localhost:5180/). The first start installs the packages and converts the game files,
-which takes a few minutes and about 130 MB; later starts take seconds.
+which takes a minute or two and about 130 MB; later starts take seconds.
 
 The converted files contain the game's art. The simulator is meant to run on your own machine; do not put it on a public
 site unless you hold the rights to that art.

@@ -559,14 +559,18 @@ export class Ribbon {
   private readonly def: ParStrip;
   private readonly track: { a: THREE.Vector3; b: THREE.Vector3; age: number }[] = [];
   private clock = 0;
+  private samples = 0;
+  private loop = false;
   playing = false;
 
   constructor(def: ParStrip) {
     this.def = def;
   }
 
-  play() {
+  play(loop: boolean) {
+    this.loop = loop;
     this.track.length = 0;
+    this.samples = 0;
     this.clock = 0;
     this.playing = true;
   }
@@ -578,10 +582,16 @@ export class Ribbon {
     this.clock += dt;
     if (this.track.length && this.clock <= this.def.step) return;
     this.clock = 0;
+    // A trail that does not repeat is over when its vertices, two for each sample, are used up.
+    if (!this.loop && this.samples * 2 >= this.def.maxLength) {
+      this.playing = false;
+      return;
+    }
     const m1 = new THREE.Matrix4();
     const m2 = new THREE.Matrix4();
     if (!point(this.def.dummies[0], m1) || !point(this.def.dummies[1], m2)) return;
     this.track.push({ a: new THREE.Vector3().setFromMatrixPosition(m1), b: new THREE.Vector3().setFromMatrixPosition(m2), age: 0 });
+    this.samples++;
   }
 
   draw(batches: BatchSet) {

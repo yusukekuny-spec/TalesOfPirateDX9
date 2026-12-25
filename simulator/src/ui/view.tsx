@@ -66,6 +66,7 @@ export function View({ manifest, onReady }: { manifest: Manifest; onReady: (view
         });
       }),
     ];
+    let asked = 0;
     onReady({
       play: (skill, level) => {
         const { engine } = store;
@@ -78,8 +79,13 @@ export function View({ manifest, onReady }: { manifest: Manifest; onReady: (view
         store.armed.value = true;
         const monster = store.monster.peek() ?? engine.data.monsters[0];
         const result = engine.damage(b, monster, skill, level, 20);
-        const started = caster.play(skill, { range: engine.numbers(skill, level).range, states: result?.states ?? [] });
-        if (!started) store.say(`This character has no movement for ${skill.name} with these weapons.`, true);
+        const info = { range: engine.numbers(skill, level).range, states: result?.states ?? [] };
+        const turn = ++asked;
+        void caster.prepare(skill, info).then(() => {
+          // Only the last skill asked for is played, and none after the view has closed.
+          if (turn !== asked || !stage.current || caster.play(skill, info)) return;
+          store.say(`This character has no movement for ${skill.name} with these weapons.`, true);
+        });
       },
       portrait: () => s.portrait(96, 128),
     });

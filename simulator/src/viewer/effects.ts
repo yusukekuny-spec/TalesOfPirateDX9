@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { EffectInfo, GameData, MagicSingle } from '../data.ts';
 import type { EffectBundle } from '../effect-meta.ts';
-import { loadEffect } from './assets.ts';
+import { loadEffect, loadTexture } from './assets.ts';
 import { BatchSet } from './batch.ts';
 import { directionAngles, type FrameContext, Keyframes, rotationXZ } from './keyframes.ts';
 import { ParticleSystem, Ribbon, TICK } from './particles.ts';
@@ -41,7 +41,7 @@ class Controller {
   play(loop: boolean) {
     this.left = loop ? Infinity : LONGEST;
     for (const s of this.systems) s.play(loop);
-    for (const r of this.ribbons) r.play();
+    for (const r of this.ribbons) r.play(loop);
   }
 
   get playing() {
@@ -381,6 +381,30 @@ export class EffectPlayer {
     const bundle = await loadEffect(file).catch(() => null);
     if (!bundle) return null;
     return new Controller(bundle, await prepare(bundle), this.spawn, size);
+  }
+
+  /** Load the files and pictures of an effect or missile, so that it starts at once when it is needed. */
+  async preload(id: number): Promise<void> {
+    if (id <= 0) return;
+    if (id >= 2000) {
+      const group = this.data.magicGroups.find((g) => g.id === id - 2000);
+      await Promise.all((group?.types ?? []).map((t) => this.preload(t + 1000)));
+      return;
+    }
+    const single = id >= 1000 ? this.singles.get(id - 1000) : undefined;
+    const files = single ? [...single.models, ...single.particles.map((p) => p.file), single.result] : [this.infos.get(id)?.file ?? ''];
+    await Promise.all(
+      files.filter(Boolean).map(async (file) => {
+        const bundle = await loadEffect(file).catch(() => null);
+        if (!bundle) return;
+        const textures = [
+          ...(bundle.par?.systems ?? []).map((s) => s.texture),
+          ...(bundle.par?.strips ?? []).map((s) => s.texture),
+          ...Object.values(bundle.effs).flatMap((e) => e.parts.flatMap((p) => [p.texture, ...p.frameTextures])),
+        ];
+        await Promise.all([prepare(bundle), ...textures.filter(Boolean).map((t) => loadTexture(t).catch(() => null))]);
+      }),
+    );
   }
 
   /** Does an effect repeat until it is taken away? Rule of `CMagicEff::Create`. */

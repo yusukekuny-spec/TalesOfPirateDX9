@@ -121,7 +121,7 @@ function AttackRow({ attack: { skill, level, result: r }, hp, onPlay }: { attack
         <p>
           {[
             r.miss > 0 && `misses ${percent(r.miss)}`,
-            r.crit > 0 && r.critical && r.normal && `critical ${percent(r.crit)} for ${whole(r.critical.min)} to ${whole(r.critical.max)}`,
+            r.crit > 0 && r.critical && r.normal && `critical ${percent(r.crit)} for ${whole(r.critical.min)} to ${whole(r.critical.max)}, counted in the average`,
             ...r.states.map((s) => {
               const what = `${s.ground ? 'leaves' : s.own ? 'gives you' : 'puts on'} ${s.state.name}${s.time > 0 ? ` for ${s.time} s` : ''}`;
               return `${s.chance < 1 ? `${percent(s.chance)} chance: ` : ''}${what}${s.hurt > 0 ? ` (${whole(s.hurt)} damage in ${s.pulses} steps, counted in the average)` : ''}`;

@@ -9,6 +9,8 @@ const END = -2;
 const Shape = { Stick: 1, Fan: 2, Square: 3, Circle: 4 } as const;
 /** How long a state stays visible on the target after a hit, in seconds. */
 const STATE_SHOWN = 4;
+/** Longest wait for the files of a skill, in milliseconds. */
+const PATIENCE = 1500;
 
 export interface CastInfo {
   /** Area as the script gives it: shape, then sizes in centimetres. */
@@ -45,6 +47,16 @@ export class Caster {
     const can = (p: number) => this.stage.character.canPose(p);
     const able = skill.poses.filter(can);
     return able.length ? able[this.count % able.length] : ([7, 8, 9].find(can) ?? null);
+  }
+
+  /** Load what the skill shows; waits no longer than `PATIENCE`, a late effect then joins in when it is there. */
+  async prepare(skill: Skill, info: CastInfo): Promise<void> {
+    const ids = [
+      ...skill.actionEffects, ...skill.itemEffects.map(([id]) => id), skill.skyEffect, skill.targetEffect, skill.groundEffect,
+      ...info.states.flatMap((s) => [s.state.effect, s.ground ? s.state.areaEffect : 0]),
+    ];
+    const loaded = Promise.all(ids.map((id) => this.stage.effects.preload(id)));
+    await Promise.race([loaded, new Promise((r) => setTimeout(r, PATIENCE))]);
   }
 
   play(skill: Skill, info: CastInfo): boolean {

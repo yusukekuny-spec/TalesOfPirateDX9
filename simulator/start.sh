@@ -33,12 +33,12 @@ if [[ ! -f node_modules/.package-lock.json || package-lock.json -nt node_modules
   touch node_modules/.package-lock.json
 fi
 
-echo "Checking the converted game files (the first time takes a few minutes)..."
+echo "Checking the converted game files (the first time takes a minute or two)..."
 npm run --silent convert
 
 echo "Building the page..."
-npm run --silent build -- --logLevel warn
+npm run --silent build -- --logLevel error
 
 echo
 echo "The simulator runs at http://localhost:$port/   (Ctrl+C stops it)"
-exec node_modules/.bin/vite preview --host localhost --port "$port" --strictPort --logLevel warn
+exec node_modules/.bin/vite preview --host localhost --port "$port" --strictPort --logLevel error
