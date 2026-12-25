@@ -55,7 +55,8 @@ export interface Skill {
   left: SkillNeed[];
   right: SkillNeed[];
   body: SkillNeed[];
-  conch: SkillNeed[];
+  /** Coral that must be worn; empty when none is needed. */
+  coral: CoralNeed[];
   phase: number;
   srcType: number;
   tarType: number;
@@ -65,7 +66,11 @@ export interface Skill {
   angle: number;
   radius: number;
   shape: number;
-  fn: { sp: string; endure: string; energy: string; range: string; use: string; effect: string; active: string; inactive: string; cooldown: string };
+  fn: {
+    /** Leaves a state on the ground. */
+    area: string;
+    sp: string; endure: string; energy: string; range: string; use: string; effect: string; active: string; inactive: string; cooldown: string;
+  };
   state: number;
   playType: number;
   poses: number[];
@@ -96,6 +101,12 @@ export interface Skill {
 
 /** kind 1: by item type, kind 2: by item id; -1 accepts anything. */
 export interface SkillNeed {
+  kind: number;
+  value: number;
+}
+
+export interface CoralNeed {
+  slot: number;
   kind: number;
   value: number;
 }

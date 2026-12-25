@@ -13,7 +13,7 @@ import { CLIENT, FileIndex, OUT, SERVER } from './paths.ts';
 import { classifyItem, int, readTables } from './tables.ts';
 import { TextureStore } from './textures.ts';
 
-const VERSION = '1';
+const VERSION = '3';
 const started = Date.now();
 const log = (text: string) => console.log(`${((Date.now() - started) / 1000).toFixed(1).padStart(6)} s  ${text}`);
 
@@ -178,7 +178,11 @@ async function main() {
   const scripts: Record<string, string> = {};
   const calculate = new FileIndex(join(SERVER, 'script/calculate'));
   for (const name of calculate.names()) {
-    if (name.endsWith('.lua')) scripts[basename(name, '.lua')] = readFileSync(calculate.find(name)!, 'latin1');
+    const path = calculate.find(name)!;
+    if (name.endsWith('.lua')) scripts[basename(path, '.lua')] = readFileSync(path, 'latin1');
+  }
+  for (const name of ['initial', 'hook', 'datafile', 'serialize', 'MisSdk/SystemSDK']) {
+    scripts[basename(name)] = readFileSync(join(SERVER, `script/${name}.lua`), 'latin1');
   }
   scripts['client-hints'] = readFileSync(new FileIndex(join(CLIENT, 'scripts/lua/table')).find('scripts.lua')!, 'latin1');
   await save('scripts.json', JSON.stringify(scripts));

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   BONUS, type Bonus, type EffectInfo, type GameData, type Hair, type Item, type ItemRefine, type LitTexture,
-  type MagicGroup, type MagicSingle, type Monster, type RefineEffect, type Skill, type SkillNeed, type State, type Stone,
+  type MagicGroup, type MagicSingle, type Monster, type RefineEffect, type Skill, type CoralNeed, SkillNeed, type State, type Stone,
 } from '../src/data.ts';
 import { CLIENT, FileIndex, readTable, SERVER } from './paths.ts';
 
@@ -100,6 +100,15 @@ function readNeeds(s: string): SkillNeed[] {
     .map(([kind, value]) => ({ kind, value: value ?? -1 }));
 }
 
+/** Corals: "slot,kind,value"; -1 stands for no coral. */
+function readCoral(s: string): CoralNeed[] {
+  return s
+    .split(';')
+    .map((part) => part.split(',').map(int))
+    .filter((v) => v.length === 3 && v[0] > 0)
+    .map(([slot, kind, value]) => ({ slot, kind, value }));
+}
+
 const fnName = (s: string | undefined) => (!s || s === '0' ? '' : s);
 const positive = (s: string | undefined) => ints(s).filter((v) => v > 0);
 
@@ -126,7 +135,7 @@ function readSkill(r: string[]): Skill {
     left: readNeeds(r[4]),
     right: readNeeds(r[5]),
     body: readNeeds(r[6]),
-    conch: readNeeds(r[7]),
+    coral: readCoral(r[7]),
     phase: int(r[8]),
     srcType: int(r[14]),
     tarType: int(r[15]),
@@ -137,7 +146,7 @@ function readSkill(r: string[]): Skill {
     radius: int(r[20]),
     shape: int(r[21]),
     fn: {
-      sp: fnName(r[24]), endure: fnName(r[25]), energy: fnName(r[26]), range: fnName(r[27]),
+      area: fnName(r[23]), sp: fnName(r[24]), endure: fnName(r[25]), energy: fnName(r[26]), range: fnName(r[27]),
       use: fnName(r[28]), effect: fnName(r[29]), active: fnName(r[30]), inactive: fnName(r[31]), cooldown: fnName(r[44]),
     },
     state: int(r[32]),
