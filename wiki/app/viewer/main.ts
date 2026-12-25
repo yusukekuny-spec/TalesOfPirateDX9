@@ -7,7 +7,7 @@ import { Character, Creature, type Look } from '../../../simulator/src/viewer/ch
 import { Part } from '../../../simulator/src/viewer/figure.ts';
 import { EffectPlayer } from '../../../simulator/src/viewer/effects.ts';
 import type { Models } from '../types.ts';
-import { textureQuality } from './assets.ts';
+import { textureQuality } from '../../../simulator/src/viewer/assets.ts';
 import { take } from './files.ts';
 
 let models: Models;

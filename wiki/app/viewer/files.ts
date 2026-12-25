@@ -32,3 +32,5 @@ export function take(path: string): Promise<Uint8Array<ArrayBuffer>> {
     document.head.append(script);
   });
 }
+/** Stands in for `fetch` in the simulator's viewer, whose files are named game/<folder>/<name>.bin or .json. */
+export const fetchGame = async (url: string) => new Response(await take(url.replace(/^game\//, '').replace(/\.(bin|json)$/, '')));
