@@ -1,0 +1,6 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+# Everything the converter writes; rebuild it with `npm run convert`.
+public/game/
