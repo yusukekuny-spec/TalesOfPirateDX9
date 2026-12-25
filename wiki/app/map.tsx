@@ -147,6 +147,7 @@ function MapView({ map: m, query }: { map: GameMap; query: URLSearchParams }) {
       g.font = `600 ${size}px "Segoe UI", "Noto Sans", sans-serif`;
       g.textAlign = 'center';
       g.lineWidth = 3;
+      g.lineJoin = 'round';
       g.strokeStyle = 'rgba(8,16,22,.85)';
       g.strokeText(s, x, y);
       g.fillStyle = colour;
@@ -199,7 +200,8 @@ function MapView({ map: m, query }: { map: GameMap; query: URLSearchParams }) {
         // A herd of the same creature gets its name once per part of the screen.
         const herd = `${k.name}${Math.floor(x / 150)}${Math.floor(y / 110)}`;
         if ((layer === 'monster' || layer === 'gather') && said.has(herd)) continue;
-        const s = k.name.length > 44 ? `${k.name.slice(0, 42)}…` : k.name;
+        const name = now.show && k.box && k.layer !== 'weather' ? (beings.get(now.show)?.name ?? k.name) : k.name;
+        const s = name.length > 44 ? `${name.slice(0, 42)}…` : name;
         if (room(x, y, s)) { label(s, x, y, COLOUR[layer]); said.add(herd); }
       }
     }

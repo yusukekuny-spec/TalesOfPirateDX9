@@ -340,3 +340,20 @@ export interface Report {
   counts: Record<string, number>;
   notes: { title: string; text: string; list: string[] }[];
 }
+
+/** `3d/data.js`: what the 3D viewer needs to put figures together. The parts are in the simulator's own shapes. */
+export interface Models {
+  /** Creatures that are dressed like players: character 1-4 and the items they wear. */
+  /** Ships and towers: the item models that they are made of. */
+  solids: Record<number, string[]>;
+  looks: Record<number, { who: number; parts: number[] }>;
+  data: {
+    items: Pick<import('../../simulator/src/data.ts').Item, 'id' | 'name' | 'type' | 'slots' | 'models' | 'bodies' | 'effect'>[];
+    beings: import('../../simulator/src/data.ts').Monster[];
+    effects: import('../../simulator/src/data.ts').EffectInfo[];
+    poses: Record<number, number[]>;
+    defaults: number[][];
+    characters: { id: number; model: number }[];
+  };
+  manifest: { character: string[]; item: string[]; skeletons: string[] };
+}

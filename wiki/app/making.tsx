@@ -2,6 +2,7 @@
 import { useMemo } from 'preact/hooks';
 import { beings, game, items } from './game.ts';
 import { Lines, RECIPE_KINDS } from './items.tsx';
+import { Model } from './model.tsx';
 import { useKept, type Route } from './router.ts';
 import { SHIP_ATTRS, type Hair, type MallPack, type Recipe, type Ship } from './types.ts';
 import {
@@ -139,6 +140,7 @@ export function Ships({ route }: { route: Route }) {
     <Page title="Ships" sub="Shipyards build them from parts; each part is chosen when the ship is built">
       <Select label="Ship" value={ship.id} options={game.ships.map((s) => ({ value: s.id, name: `${s.name} (level ${s.level})` }))} onChange={(v) => { setPicked(v); location.hash = `#/ships?ship=${v}`; }} />
       <Section title={ship.name}>
+        {b ? <div class="half"><Model being={b} /></div> : null}
         <Facts list={[
           ['Character level', ship.level], ['Classes', ship.jobs.length ? classNames(ship.jobs) : 'all'], ['Cargo', plural(ship.cargo, 'place')],
           items.has(ship.deed) && ['Deed', <ItemLink id={ship.deed} />], b && ['Creature', <BeingLink id={b.id} />],

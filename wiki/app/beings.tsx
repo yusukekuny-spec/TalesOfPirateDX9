@@ -87,7 +87,7 @@ export function BeingPage({ route }: { route: Route }) {
             id="drops" rows={drops} start="c" down columns={[
               { key: 'item', name: 'Item', show: (d) => <><ItemLink id={d.id} />{d.quest ? <small class="fog"> only while a quest asks for it</small> : null}</>, sort: (d) => items.get(d.id)?.name ?? '' },
               { key: 'c', name: 'Chance', num: true, show: (d) => percent(d.c), sort: (d) => d.c },
-              { key: 'n', name: 'On average one in', num: true, show: (d) => `${whole(1 / d.c)} ${gather ? 'blows' : 'kills'}` },
+              { key: 'n', name: 'On average one in', num: true, show: (d) => `${1 / d.c < 10 ? Number((1 / d.c).toFixed(1)) : whole(1 / d.c)} ${gather ? 'blows' : 'kills'}` },
               { key: 'calc', name: '', show: (d) => <a href={`#/drops?item=${d.id}&being=${b.id}`}>Work out</a> },
             ]}
           />

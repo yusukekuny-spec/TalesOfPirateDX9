@@ -208,7 +208,7 @@ export function ItemPage({ route }: { route: Route }) {
             i.price > 0 && ['Price', <>{gold(i.price)} <small class="fog">(NPCs buy it for {whole(Math.floor(i.price / 2))})</small></>],
             Boolean(flags) && ['Limits', flags],
           ]} />
-          <p class="row"><CompareButton id={i.id} /> <Note id={`item:${i.id}`} /></p>
+          <p class="row">{wear ? <CompareButton id={i.id} /> : null} <Note id={`item:${i.id}`} /></p>
         </div>
         <div>
           {bonus.length ? <><h3>Bonuses</h3><Facts list={bonus} /></> : null}
