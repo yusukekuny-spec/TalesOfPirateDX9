@@ -94,6 +94,47 @@ test('items for others are explained, not wearable', async ({ page }) => {
   await expect(page.locator('[data-item]:disabled').first()).toContainText(/Only for|Needs level/);
 });
 
+test('fashion: outfits, single pieces and weapon looks', async ({ page }) => {
+  const errors = await open(page);
+  await tab(page, 'Fashion');
+  const hp = await stat(page, 'MXHP');
+  await page.getByLabel('Search outfits').fill('Mario');
+  const mario = page.locator('[data-outfit="5637,5638,5639,5640"]');
+  await mario.click();
+  await expect(mario).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.slots .filled')).toHaveCount(4);
+  await expect(page.locator('.missing')).toHaveCount(0);
+  // Fashion changes no stats.
+  expect(await stat(page, 'MXHP')).toBe(hp);
+  await page.getByRole('button', { name: 'Fashion shown' }).click();
+  await expect(page.getByRole('button', { name: 'Fashion shown' })).toHaveAttribute('aria-pressed', 'false');
+
+  // Another outfit without a hat takes the old hat off, and shows fashion again.
+  await page.getByLabel('Search outfits').fill('Warrior Frock');
+  await page.locator('[data-outfit="5381,5382,5383"]').click();
+  await expect(page.locator('.slots .filled')).toHaveCount(3);
+  await expect(page.getByRole('button', { name: 'Fashion shown' })).toHaveAttribute('aria-pressed', 'true');
+
+  // A weapon look asks for its weapon.
+  await page.locator('[data-slot="28"]').click();
+  await page.locator('[data-item]').first().click();
+  await expect(page.locator('.slots .filled')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Pick one' }).click();
+  await expect(page.getByRole('tab', { name: 'Equipment' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByLabel('Item type').selectOption({ label: 'Sword' });
+  await page.locator('[data-item]').first().click();
+  await tab(page, 'Fashion');
+  await expect(page.getByRole('button', { name: 'Pick one' })).toHaveCount(0);
+
+  await page.reload();
+  await tab(page, 'Fashion');
+  await expect(page.locator('.slots .filled')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Take all off' }).click();
+  await expect(page.locator('.slots .filled')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Fashion shown' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('skills follow class, prerequisites and points, and buffs count', async ({ page }) => {
   const errors = await open(page);
   await champion(page);

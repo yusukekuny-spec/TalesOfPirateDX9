@@ -5,6 +5,7 @@ import { backPoint, ItemType, Slot, type SlotId, stanceOf, weaponLookSlot } from
 import { loadSkeleton, loadTexture, ownTexture } from './assets.ts';
 import type { EffectPlayer, PointSource, Running } from './effects.ts';
 import { FPS, Part, type PlayOptions, Rig } from './figure.ts';
+import { gripMatrix } from './grip.ts';
 import { applyTransparency } from './materials.ts';
 
 export interface WornItem {
@@ -34,7 +35,7 @@ interface HeldItem {
   part: Part;
   worn: WornItem;
   hand: Hand;
-  /** Inverse of the item's own grip point. */
+  /** Puts the item's own grip point in the hand. */
   grip: THREE.Matrix4;
   matrix: THREE.Matrix4;
   light: { lit: LitTexture; map: THREE.Texture | null } | null;
@@ -212,9 +213,7 @@ export class Character extends Figure {
   private async loadWeapon(key: string, model: string, worn: WornItem, hand: Hand): Promise<HeldItem | null> {
     const part = await Part.load(`item/${model}`, null).catch(() => null);
     if (!part) return null;
-    const grip = new THREE.Matrix4();
-    const m = itemPoint(part, 0);
-    if (m) grip.fromArray(m).invert();
+    const grip = gripMatrix(itemPoint(part, 0));
     const held: HeldItem = { key, part, worn, hand, grip, matrix: new THREE.Matrix4(), light: null, running: [] };
     const overlay = part.materials[1];
     if (overlay) {
@@ -370,8 +369,7 @@ export class Character extends Figure {
       const grip = held.grip;
       if (back >= 0 && rig.dummy(back, held.matrix)) {
         const m = itemPoint(held.part, 3);
-        if (m) held.matrix.multiply(new THREE.Matrix4().fromArray(m).invert());
-        else held.matrix.multiply(grip);
+        held.matrix.multiply(m ? gripMatrix(m) : grip);
       } else if (rig.dummy(POINT[held.hand], held.matrix)) held.matrix.multiply(grip);
       held.part.place(held.matrix);
     }

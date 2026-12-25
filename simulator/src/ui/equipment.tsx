@@ -16,12 +16,7 @@ export function EquipmentTab({ noPreview }: { noPreview: (item: Item) => boolean
   return (
     <>
       <Section title="Worn">
-        <Slots slots={GEAR_SLOTS} label="Equipment slots" />
-        <details open={LOOK_SLOTS.includes(slot) || undefined}>
-          <summary>Look items</summary>
-          <p class="note">These change how equipment looks. On this server they add no stats, but some equipment only counts with a look item over it.</p>
-          <Slots slots={LOOK_SLOTS} label="Look slots" />
-        </details>
+        <Slots slots={GEAR_SLOTS} label="Equipment slots" open={slot} onOpen={(s) => (store.slot.value = s)} />
       </Section>
       <Worn slot={slot} noPreview={noPreview} />
       <Browser key={slot} slot={slot} noPreview={noPreview} />
@@ -29,7 +24,7 @@ export function EquipmentTab({ noPreview }: { noPreview: (item: Item) => boolean
   );
 }
 
-function Slots({ slots, label }: { slots: SlotId[]; label: string }) {
+export function Slots({ slots, label, open, onOpen }: { slots: SlotId[]; label: string; open: SlotId | null; onOpen: (slot: SlotId) => void }) {
   const store = useStore();
   const { gear } = store.build.value;
   return (
@@ -38,8 +33,8 @@ function Slots({ slots, label }: { slots: SlotId[]; label: string }) {
         const item = gear[s] && store.engine.items.get(gear[s].id);
         return (
           <button
-            key={s} type="button" role="radio" aria-checked={store.slot.value === s} class={item ? 'filled' : ''} data-slot={s}
-            title={item ? `${SLOT_NAMES[s]}: ${item.name}` : `${SLOT_NAMES[s]}: empty`} onClick={() => (store.slot.value = s)}
+            key={s} type="button" role="radio" aria-checked={open === s} class={item ? 'filled' : ''} data-slot={s}
+            title={item ? `${SLOT_NAMES[s]}: ${item.name}` : `${SLOT_NAMES[s]}: empty`} onClick={() => onOpen(s)}
           >
             {item ? <Icon name={item.icon} label={item.name} size={34} /> : <span class="icon empty" />}
             <small>{SLOT_NAMES[s]}</small>
@@ -53,7 +48,7 @@ function Slots({ slots, label }: { slots: SlotId[]; label: string }) {
 
 // --- The worn item and its enhancements --------------------------------------------------------
 
-function Worn({ slot, noPreview }: { slot: SlotId; noPreview: (item: Item) => boolean }) {
+export function Worn({ slot, noPreview }: { slot: SlotId; noPreview: (item: Item) => boolean }) {
   const store = useStore();
   const gear = store.build.value.gear[slot];
   const item = gear && store.engine.items.get(gear.id);
@@ -311,7 +306,7 @@ function Upgrade({ item, gear, edit }: EditProps) {
 
 type Order = 'level' | 'name';
 
-function Browser({ slot, noPreview }: { slot: SlotId; noPreview: (item: Item) => boolean }) {
+export function Browser({ slot, noPreview }: { slot: SlotId; noPreview: (item: Item) => boolean }) {
   const store = useStore();
   const { engine } = store;
   const b = store.build.value;
@@ -319,7 +314,9 @@ function Browser({ slot, noPreview }: { slot: SlotId; noPreview: (item: Item) =>
   const [type, setType] = useState(0);
   const [low, setLow] = useState('');
   const [high, setHigh] = useState('');
-  const [order, setOrder] = useState<Order>('level');
+  const look = LOOK_SLOTS.includes(slot);
+  // Fashion has no levels.
+  const [order, setOrder] = useState<Order>(look ? 'name' : 'level');
   const [all, setAll] = useState(false);
   const [count, setCount] = useState(PAGE);
 
@@ -352,14 +349,18 @@ function Browser({ slot, noPreview }: { slot: SlotId; noPreview: (item: Item) =>
             ))}
           </select>
         )}
-        <span class="range">
-          <input type="text" inputMode="numeric" placeholder="Level from" aria-label="Lowest level" value={low} onInput={(e) => setLow(e.currentTarget.value)} />
-          <input type="text" inputMode="numeric" placeholder="to" aria-label="Highest level" value={high} onInput={(e) => setHigh(e.currentTarget.value)} />
-        </span>
-        <select aria-label="Order" value={order} onChange={(e) => setOrder(e.currentTarget.value as Order)}>
-          <option value="level">Highest level first</option>
-          <option value="name">By name</option>
-        </select>
+        {!look && (
+          <>
+            <span class="range">
+              <input type="text" inputMode="numeric" placeholder="Level from" aria-label="Lowest level" value={low} onInput={(e) => setLow(e.currentTarget.value)} />
+              <input type="text" inputMode="numeric" placeholder="to" aria-label="Highest level" value={high} onInput={(e) => setHigh(e.currentTarget.value)} />
+            </span>
+            <select aria-label="Order" value={order} onChange={(e) => setOrder(e.currentTarget.value as Order)}>
+              <option value="level">Highest level first</option>
+              <option value="name">By name</option>
+            </select>
+          </>
+        )}
         <label class="check">
           <input type="checkbox" checked={all} onChange={(e) => setAll(e.currentTarget.checked)} /> Also show what I can’t wear
         </label>
@@ -377,7 +378,7 @@ function Browser({ slot, noPreview }: { slot: SlotId; noPreview: (item: Item) =>
               <span>
                 {item.name}
                 <small>
-                  {[item.level > 0 && `Level ${item.level}`, ...bonusLines(item).slice(0, 3)].filter(Boolean).join(', ') || typeName(item.type, engine.data)}
+                  {[item.level > 0 && `Level ${item.level}`, ...(look ? [] : bonusLines(item).slice(0, 3))].filter(Boolean).join(', ') || typeName(item.type, engine.data)}
                 </small>
                 {why && <small class="warn">{why}</small>}
               </span>

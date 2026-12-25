@@ -2,7 +2,7 @@ import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Manifest, Skill } from '../data.ts';
 import type { Build } from '../engine/build.ts';
-import type { SlotId } from '../engine/slots.ts';
+import { LOOK_SLOTS, type SlotId } from '../engine/slots.ts';
 import { Caster } from '../viewer/cast.ts';
 import type { Look } from '../viewer/character.ts';
 import { Stage } from '../viewer/stage.ts';
@@ -14,9 +14,10 @@ const POSES = [2, 3, 5, 6, 16, 18, 19, 20, 21, 22, 23, 17];
 /** Skills that reach no further than this are used right in front of the target, in centimetres. */
 const CLOSE = 400;
 
-function lookOf(store: Store, b: Build, armed: boolean): Look {
+function lookOf(store: Store, b: Build, armed: boolean, fashion: boolean): Look {
   const worn: Look['worn'] = {};
   for (const [slot, gear] of Object.entries(b.gear)) {
+    if (!fashion && LOOK_SLOTS.includes(Number(slot) as SlotId)) continue;
     const item = store.engine.items.get(gear!.id);
     if (item) worn[Number(slot) as SlotId] = { item, glow: store.engine.glow(gear!), level: gear!.level };
   }
@@ -52,9 +53,10 @@ export function View({ manifest, onReady }: { manifest: Manifest; onReady: (view
       effect(() => {
         const b = store.build.value;
         const armed = store.armed.value;
+        const fashion = store.fashion.value;
         const basic = store.engine.basicAttack(b);
         s.setReach(basic && basic.distance > CLOSE ? 'far' : 'near');
-        void s.character.setLook(lookOf(store, b, armed)).then(() => {
+        void s.character.setLook(lookOf(store, b, armed, fashion)).then(() => {
           if (store.build.peek() === b) store.missing.value = [...new Set(s.character.missing)];
         });
       }),
@@ -119,6 +121,11 @@ export function View({ manifest, onReady }: { manifest: Manifest; onReady: (view
           <button type="button" class="small toggle" aria-pressed={store.armed.value} onClick={() => (store.armed.value = !store.armed.value)}>
             Weapons drawn
           </button>
+          {LOOK_SLOTS.some((s) => store.build.value.gear[s]) && (
+            <button type="button" class="small toggle" aria-pressed={store.fashion.value} onClick={() => (store.fashion.value = !store.fashion.value)}>
+              Fashion shown
+            </button>
+          )}
           <select
             aria-label="Pose" value={0}
             onChange={(e) => {

@@ -105,8 +105,6 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(340p
 .slots small { font-size: 0.72rem; line-height: 1.15; }
 .slots button[aria-checked='true'] { border-color: var(--brass); background: var(--brass-dark); }
 .slots b { position: absolute; top: 2px; right: 5px; font-size: 0.75rem; color: var(--brass); }
-details summary { cursor: pointer; font-size: 0.9rem; padding: 0.3rem 0; }
-details .note { margin-bottom: 0.5rem; }
 .worn { display: flex; gap: 0.7rem; align-items: flex-start; }
 .block { display: grid; gap: 0.45rem; padding-top: 0.7rem; border-top: 1px solid var(--line); }
 .plain { font-size: 0.9rem; }
@@ -126,6 +124,9 @@ details .note { margin-bottom: 0.5rem; }
 .gems button:hover, .items button:hover:not(:disabled) { background: var(--raised); }
 .items button span:not(.icon) { flex: 1; min-width: 0; }
 .items li { content-visibility: auto; contain-intrinsic-size: auto 52px; }
+.pieces { display: grid; grid-template-columns: repeat(4, 26px); gap: 3px; }
+.pieces .gap { width: 26px; height: 26px; border: 1px dashed var(--line); }
+.hint { padding: 0 1rem 0.8rem; }
 .items .on { background: var(--brass-dark); border-color: var(--brass); }
 .items button:disabled { opacity: 0.75; }
 .items em, .skill em { font-size: 0.72rem; font-style: normal; color: var(--fog); border: 1px solid var(--line); border-radius: 3px; padding: 0 0.3rem; white-space: nowrap; }

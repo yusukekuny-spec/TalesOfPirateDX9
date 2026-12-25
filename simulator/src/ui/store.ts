@@ -1,12 +1,12 @@
 import { batch, computed, effect, signal } from '@preact/signals';
-import type { Item, Monster, Skill, State } from '../data.ts';
+import type { Item, Monster, Outfit, Skill, State } from '../data.ts';
 import { type Build, cloneBuild, newBuild, STAT_KEYS } from '../engine/build.ts';
 import type { Engine, Sheet, StatName } from '../engine/engine.ts';
-import { displaced, learnProblem, repair, skillCap, skillLevel, skillPoints, statPoints, usedSkillPoints, usedStats } from '../engine/rules.ts';
-import type { SlotId } from '../engine/slots.ts';
+import { displaced, learnProblem, repair, skillCap, skillLevel, skillPoints, statPoints, usedSkillPoints, usedStats, wearProblem } from '../engine/rules.ts';
+import { LOOK_SLOTS, OUTFIT_SLOTS, type SlotId } from '../engine/slots.ts';
 import { decodeBuild, encodeBuild } from '../share.ts';
 
-export type Tab = 'character' | 'equipment' | 'skills' | 'damage' | 'builds';
+export type Tab = 'character' | 'equipment' | 'fashion' | 'skills' | 'damage' | 'builds';
 
 export interface Saved {
   id: string;
@@ -24,7 +24,11 @@ export class Store {
   readonly build = signal<Build>(newBuild(1));
   readonly tab = signal<Tab>('character');
   readonly slot = signal<SlotId>(9);
+  /** Slot open in the fashion tab; null shows the outfits. */
+  readonly look = signal<SlotId | null>(null);
   readonly armed = signal(true);
+  /** Off shows the equipment under the fashion. The build itself stays as it is. */
+  readonly fashion = signal(true);
   readonly notice = signal<{ text: string; bad: boolean } | null>(null);
   readonly saved = signal<Saved[]>([]);
   readonly compared = signal<[string, string] | null>(null);
@@ -122,6 +126,30 @@ export class Store {
       for (const s of displaced(b, item, slot, this.engine.items)) delete b.gear[s];
       b.gear[slot] = this.engine.newGear(item);
     });
+  }
+
+  /** The pieces of an outfit that this character can wear, with their slots. */
+  pieces(outfit: Outfit): { slot: SlotId; item: Item }[] {
+    const b = this.build.value;
+    return outfit.items.flatMap((id) => {
+      const item = this.engine.items.get(id);
+      const slot = item && OUTFIT_SLOTS.find((s) => item.slots.includes(s));
+      return item && slot !== undefined && wearProblem(b, item, this.engine.data) === null ? [{ slot, item }] : [];
+    });
+  }
+
+  /** Put on a whole outfit. Pieces of an earlier one go, so that no hat is left over. */
+  wearOutfit(outfit: Outfit) {
+    const pieces = this.pieces(outfit);
+    this.fashion.value = true;
+    this.change((b) => {
+      for (const s of OUTFIT_SLOTS) delete b.gear[s];
+      for (const { slot, item } of pieces) b.gear[slot] = this.engine.newGear(item);
+    });
+  }
+
+  takeOff(slots: SlotId[] = LOOK_SLOTS) {
+    this.change((b) => slots.forEach((s) => delete b.gear[s]));
   }
 
   /** The build as it would be with an item on. */

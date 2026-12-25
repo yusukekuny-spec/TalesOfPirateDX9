@@ -40,8 +40,12 @@ for (const job of CLASSES) {
       await page.goto('about:blank');
       await page.goto(`/#b=${await encodeBuild(build)}`);
       await expect(page.locator('.top .name')).toHaveText(build.name, { timeout: 20_000 });
+      const worn = (slots: SlotId[]) => slots.filter((slot) => build.gear[slot]).length;
+      expect(worn(GEAR_SLOTS) + worn(LOOK_SLOTS)).toBe(count);
       await page.getByRole('tab', { name: 'Equipment' }).click();
-      await expect(page.locator('.slots .filled')).toHaveCount(count);
+      await expect(page.locator('.slots .filled')).toHaveCount(worn(GEAR_SLOTS));
+      await page.getByRole('tab', { name: 'Fashion' }).click();
+      await expect(page.locator('.slots .filled')).toHaveCount(worn(LOOK_SLOTS));
       await page.waitForLoadState('networkidle');
       await page.getByRole('button', { name: 'Freeze' }).click();
       await expect(page.locator('.missing')).toHaveCount(0);

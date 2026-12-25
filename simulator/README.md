@@ -33,6 +33,9 @@ site unless you hold the rights to that art.
   The stat sheet follows every change.
 - **Equipment:** pick a slot, then search or filter the items. Items that cannot be worn say why. The quality of an item sets
   where its random stats fall between the lowest and the highest roll.
+- **Fashion:** wear a full outfit, or put together single pieces, weapon looks and an aura, over your equipment. Outfits can be
+  narrowed to what the server's shop sells, with the price in crystals. *Fashion shown* above the character hides or shows it.
+  Fashion adds no stats, as on the server. Old boss gear that only counts under fashion follows that rule too.
 - **Enhancements:** add sockets, put in gems and raise their levels. Each step shows its stat gain and its chance of success.
   The weapon glows as it does in the game.
 - **Skills:** learn skills by the class, level, prerequisite and point rules. Passive skills and active buffs count in the
@@ -51,7 +54,10 @@ and class tables come from `../server`; where the client's tables differ, the se
 ## Limits
 
 - Left out: pets and fairies, mounts, ships, maps, quests, trading and multiplayer.
-- Apparel fusion and the success bonus of forging fruit are not offered.
+- The server has apparel fusion switched off, so fashion is worn over equipment and cannot be fused with it. The success bonus
+  of forging fruit is not offered.
+- Aura Effect #27 and #36 use effects that the client does not have, so they cannot be shown.
+- The Bow of Dawn has a pink background because its model file in the client never makes that colour transparent.
 - Some items have no usable model in the client, or none for one of the characters. They keep their stats and are marked as
   having no preview. [coverage/README.md](coverage/README.md) lists what was converted and what is missing.
 - The skill Numb is broken in the server's files and cannot be learned. Class skills without a skill book in the item table

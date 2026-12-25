@@ -214,8 +214,17 @@ export interface LitTexture {
   opacity: number;
 }
 
+/** Clothes that belong together, one for each look slot at most. */
+export interface Outfit {
+  name: string;
+  /** Crystals in the server's shop; null when the shop does not sell it. */
+  price: number | null;
+  items: number[];
+}
+
 export interface GameData {
   items: Item[];
+  outfits: Outfit[];
   skills: Skill[];
   states: State[];
   monsters: Monster[];
