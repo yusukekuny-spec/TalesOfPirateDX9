@@ -1,10 +1,21 @@
 import * as THREE from 'three';
-import { loadTexture } from './assets.ts';
+import { loadClamped, loadTexture } from './assets.ts';
 import { setBlend } from './materials.ts';
 import type { Shape } from './shapes.ts';
 
 /** Colour as red, green, blue, alpha (0-1). */
 export type Rgba = readonly [number, number, number, number];
+
+/** What the pictures of a batch have in common. */
+export interface Look {
+  texture: string;
+  src: number;
+  dest: number;
+  blended: boolean;
+  /** Repeat the picture outside its edges; the client does so on model files only (`eff.fx`, `CMPModelEff::RenderVS`). */
+  repeat: boolean;
+  side: THREE.Side;
+}
 
 /** Collects transformed copies of effect geometry and draws them in one call. */
 export class Batch {
@@ -16,8 +27,8 @@ export class Batch {
   private vertices = 0;
   private count = 0;
 
-  constructor(texture: string, src: number, dest: number, blended: boolean) {
-    const material = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true });
+  constructor({ texture, src, dest, blended, repeat, side }: Look) {
+    const material = new THREE.MeshBasicMaterial({ vertexColors: true, side, transparent: true });
     if (blended) {
       setBlend(material, src, dest);
       material.depthWrite = false;
@@ -27,7 +38,7 @@ export class Batch {
     this.mesh.visible = false;
     this.mesh.renderOrder = blended ? 10 : 0;
     this.mesh.userData.ready = false;
-    loadTexture(texture).then(
+    (repeat ? loadTexture : loadClamped)(texture).then(
       (map) => {
         material.map = map;
         material.needsUpdate = true;
@@ -117,11 +128,11 @@ export class BatchSet {
   readonly group = new THREE.Group();
   private readonly batches = new Map<string, Batch>();
 
-  get(texture: string, src: number, dest: number, blended: boolean): Batch {
-    const key = `${texture}|${src}|${dest}|${blended}`;
+  get(texture: string, src: number, dest: number, blended: boolean, repeat: boolean, side: THREE.Side = THREE.DoubleSide): Batch {
+    const key = `${texture}|${src}|${dest}|${blended}|${repeat}|${side}`;
     let b = this.batches.get(key);
     if (!b) {
-      this.batches.set(key, (b = new Batch(texture, src, dest, blended)));
+      this.batches.set(key, (b = new Batch({ texture, src, dest, blended, repeat, side })));
       this.group.add(b.mesh);
     }
     return b;

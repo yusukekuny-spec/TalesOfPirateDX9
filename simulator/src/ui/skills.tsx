@@ -152,8 +152,8 @@ function SkillRow({ skill, onPlay }: { skill: Skill; onPlay: (skill: Skill, leve
             </button>
           )}
           {buff && (
-            <button type="button" class="small toggle" aria-pressed={on} disabled={!level || !!weapon} onClick={() => store.toggleBuff(skill)}>
-              {on ? 'Running' : 'Switch on'}
+            <button type="button" class="small toggle" aria-pressed={on} disabled={!on && (!level || !!weapon)} onClick={() => store.toggleBuff(skill)}>
+              {!on ? 'Switch on' : weapon ? 'Paused' : 'Running'}
             </button>
           )}
         </div>

@@ -27,6 +27,16 @@ test('mistakes in the shop are put right', () => {
   expect(named('Seaman')).toEqual([[5387, 5388, 5389]]);
 });
 
+test('prices say what the shop sells', () => {
+  const extra = (name: string) => data.outfits.filter((o) => o.name === name).flatMap((o) => o.extra);
+  expect(extra('Dainty')).toEqual([5440]);
+  expect(extra('Catacomb')).toEqual([5372]);
+  for (const o of data.outfits) {
+    for (const id of o.extra) expect(o.items, o.name).toContain(id);
+    if (o.price === null) expect(o.extra, o.name).toEqual([]);
+  }
+});
+
 test('fashion carries no stats', () => {
   for (const o of data.outfits) for (const id of o.items) expect({ ...items.get(id)!.flat, ...items.get(id)!.coef }).toEqual({});
 });

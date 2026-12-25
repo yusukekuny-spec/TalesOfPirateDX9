@@ -1,19 +1,19 @@
 /**
  * Converts the client's and server's data for the simulator page.
- * Reads `../Client` and `../server`, writes `public/game/` and `coverage/`. Game files are never changed.
+ * Reads `../Client` and `../server`, writes `public/game/`, and `coverage/` when called with `--coverage`. Game files are never changed.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import type { GameData, Manifest } from '../src/data.ts';
 import { convertEffect, effectExists } from './effects.ts';
-import { type ItemResult, writeCoverage } from './coverage.ts';
+import { type ItemResult, totals, writeCoverage } from './coverage.ts';
 import { convertModel, convertSkeleton } from './models.ts';
 import { CLIENT, FileIndex, OUT, SERVER } from './paths.ts';
 import { classifyItem, int, readTables } from './tables.ts';
 import { TextureStore } from './textures.ts';
 
-const VERSION = '5';
+const VERSION = '6';
 const started = Date.now();
 const log = (text: string) => console.log(`${((Date.now() - started) / 1000).toFixed(1).padStart(6)} s  ${text}`);
 
@@ -223,8 +223,9 @@ async function main() {
     if (!visible || !models) return { ...base, status: visible ? 'no preview' : 'converted', notes: visible ? ['the table names no model'] : ['not visible on the character in the game'] };
     return { ...base, status: good === 0 ? 'no preview' : notes.length ? 'partly' : 'converted', notes: [...new Set(notes)] };
   });
-  const summary = await writeCoverage(results, { manifest, failures, effectProblems, data: data as GameData, monsterParts });
-  log(summary);
+  // Kept in the repository, so it is only written on request: a changed game table must not get in the way of an update.
+  if (process.argv.includes('--coverage')) await writeCoverage(results, { manifest, failures, effectProblems, data: data as GameData, monsterParts });
+  log(totals(results));
 
   for (const list of [manifest.icons, manifest.effects, manifest.skeletons, ...Object.values(manifest.models)]) list.sort();
   await save('data.json', JSON.stringify(data satisfies GameData));

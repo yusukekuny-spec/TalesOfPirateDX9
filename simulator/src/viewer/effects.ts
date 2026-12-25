@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { EffectInfo, GameData, MagicSingle } from '../data.ts';
 import type { EffectBundle } from '../effect-meta.ts';
-import { loadEffect, loadTexture } from './assets.ts';
+import { loadClamped, loadEffect, loadTexture } from './assets.ts';
 import { BatchSet } from './batch.ts';
 import { directionAngles, type FrameContext, Keyframes, rotationXZ } from './keyframes.ts';
 import { ParticleSystem, Ribbon, TICK } from './particles.ts';
@@ -98,6 +98,10 @@ export interface AttachOptions {
   /** Attachment point on the owner; -1 puts the effect at the owner's feet. */
   point?: number;
   points: PointSource;
+  /** Whose place and direction count; the middle of the scene when left out. */
+  owner?: THREE.Object3D;
+  /** Stay where the point was at the start. */
+  still?: boolean;
   /** Overrides the table's "plays once". */
   loop?: boolean;
   scale?: THREE.Vector3;
@@ -116,6 +120,7 @@ class Attached implements Running {
   private readonly o: AttachOptions;
   private readonly m = new THREE.Matrix4();
   private readonly origin = new THREE.Vector3();
+  private readonly facing = new THREE.Vector3();
 
   constructor(ctrl: Controller, loop: boolean, o: AttachOptions) {
     this.ctrl = ctrl;
@@ -129,14 +134,20 @@ class Attached implements Running {
   }
 
   private follow() {
-    const { point = -1, points } = this.o;
-    this.ctrl.face(FORWARD);
+    const { point = -1, points, owner } = this.o;
+    this.facing.copy(FORWARD);
+    this.origin.set(0, 0, 0);
+    if (owner) {
+      this.facing.applyQuaternion(owner.quaternion);
+      this.origin.copy(owner.position);
+    }
+    this.ctrl.face(this.facing);
     if (point >= 0 && points(point, this.m)) this.ctrl.bind(this.m);
-    else this.ctrl.moveTo(this.origin.set(0, 0, 0));
+    else this.ctrl.moveTo(this.origin);
   }
 
   tick(dt: number) {
-    this.follow();
+    if (!this.o.still) this.follow();
     this.ctrl.update(dt, this.o.points);
     if (!this.ctrl.playing) this.alive = false;
   }
@@ -205,10 +216,11 @@ class Flight implements Running {
   private shadeClock = 0;
   private readonly v = new THREE.Vector3();
 
-  constructor(def: MagicSingle, parts: FlightParts, from: THREE.Vector3, target: THREE.Vector3, wait: number, distance: number, onLand: () => void) {
+  /** `speed` in metres per second comes from the skill and replaces the one in the missile table (`SetVel`). */
+  constructor(def: MagicSingle, parts: FlightParts, from: THREE.Vector3, target: THREE.Vector3, wait: number, distance: number, speed: number, onLand: () => void) {
     this.parts = parts;
     this.motion = def.motion;
-    this.velocity = def.velocity;
+    this.velocity = speed > 0 ? speed : def.velocity;
     this.wait = wait;
     this.onLand = onLand;
     this.from = from.clone();
@@ -223,7 +235,10 @@ class Flight implements Running {
     centre.z -= reach / 2;
     this.arc = { centre, radius: centre.distanceTo(from) };
     this.aim();
-    for (const m of parts.models) m.play(def.motion !== 5);
+    for (const m of parts.models) {
+      if (def.motion === 3) m.scale.setScalar(3);
+      m.play(def.motion !== 5);
+    }
     for (const t of parts.trails) t.play(true);
   }
 
@@ -343,6 +358,8 @@ class Flight implements Running {
   }
 }
 
+/** Attachment point in the effect table that means: put it there once, do not follow (`setFollowObj`). */
+const PLACED_ONCE = -2;
 /** Flying speed of effects that are not in the missile tables. */
 const PLAIN_SPEED = 10;
 
@@ -402,7 +419,7 @@ export class EffectPlayer {
           ...(bundle.par?.strips ?? []).map((s) => s.texture),
           ...Object.values(bundle.effs).flatMap((e) => e.parts.flatMap((p) => [p.texture, ...p.frameTextures])),
         ];
-        await Promise.all([prepare(bundle), ...textures.filter(Boolean).map((t) => loadTexture(t).catch(() => null))]);
+        await Promise.all([prepare(bundle), ...textures.filter(Boolean).flatMap((t) => [loadClamped(t), loadTexture(t)].map((p) => p.catch(() => null)))]);
       }),
     );
   }
@@ -420,7 +437,7 @@ export class EffectPlayer {
     const size = o.size && info.baseSize > 0 ? o.size / info.baseSize : 1;
     const ctrl = await this.controller(info.file, size);
     if (!ctrl) return null;
-    const run = new Attached(ctrl, o.loop ?? this.loops(info), o);
+    const run = new Attached(ctrl, o.loop ?? this.loops(info), { ...o, still: o.still ?? info.dummies[0] === PLACED_ONCE });
     this.running.add(run);
     return run;
   }
@@ -470,23 +487,23 @@ export class EffectPlayer {
         });
       }
       const all = await Promise.all(
-        types.map((t, i) => this.single(t, from, aims[i], group.emission === 1 ? i * 0.2 : 0, options.fan?.distance ?? 0, land)),
+        types.map((t, i) => this.single(t, from, aims[i], group.emission === 1 ? i * 0.2 : 0, options.fan?.distance ?? 0, options.speed / 100, land)),
       );
       return all.filter((f) => f !== null);
     }
     if (id >= 1000) {
-      const f = await this.single(id - 1000, from, target, 0, options.fan?.distance ?? 0, land);
+      const f = await this.single(id - 1000, from, target, 0, options.fan?.distance ?? 0, options.speed / 100, land);
       return f ? [f] : [];
     }
     // An ordinary effect used as a missile is moved along the line.
     const info = this.infos.get(id);
     const ctrl = info && (await this.controller(info.file));
     if (!ctrl) return [];
-    const def: MagicSingle = { id, models: [], particles: [], velocity: options.speed > 0 ? options.speed / 100 : PLAIN_SPEED, motion: 1, result: '' };
-    return [new Flight(def, { models: [], trails: [ctrl], result: null }, from, target, 0, 0, land)];
+    const def: MagicSingle = { id, models: [], particles: [], velocity: PLAIN_SPEED, motion: 1, result: '' };
+    return [new Flight(def, { models: [], trails: [ctrl], result: null }, from, target, 0, 0, options.speed / 100, land)];
   }
 
-  private async single(id: number, from: THREE.Vector3, target: THREE.Vector3, wait: number, distance: number, land: () => void) {
+  private async single(id: number, from: THREE.Vector3, target: THREE.Vector3, wait: number, distance: number, speed: number, land: () => void) {
     const def = this.singles.get(id);
     if (!def) return null;
     const models: Keyframes[] = [];
@@ -497,7 +514,7 @@ export class EffectPlayer {
     }
     const trails = (await Promise.all(def.particles.map((p) => this.controller(p.file)))).filter((c) => c !== null);
     const result = def.result ? await this.controller(def.result) : null;
-    return new Flight(def, { models, trails, result }, from, target, wait, distance, land);
+    return new Flight(def, { models, trails, result }, from, target, wait, distance, speed, land);
   }
 
   update(dt: number) {

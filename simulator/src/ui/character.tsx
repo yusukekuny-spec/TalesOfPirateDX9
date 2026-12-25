@@ -1,6 +1,6 @@
 import { CHARACTERS, STAT_KEYS } from '../engine/build.ts';
-import { CLASSES, classLevel, isSecondClass, MAX_LEVEL, mayBecome, MYSTIC_POWER, PARENT, REBIRTH_SKILL, STAT_MAX, STAT_MIN } from '../engine/rules.ts';
-import { BONUS_NAMES, Choice, Section, Stepper, useStore } from './common.tsx';
+import { CLASSES, classLevel, isSecondClass, MAX_LEVEL, mayBecome, MYSTIC_POWER, needsRebirth, PARENT, REBIRTH_SKILL, STAT_MAX, STAT_MIN } from '../engine/rules.ts';
+import { arrows, BONUS_NAMES, Choice, Section, Stepper, useStore } from './common.tsx';
 
 const STAT_HINTS = {
   STR: 'Attack with swords and other close weapons',
@@ -66,10 +66,11 @@ export function CharacterTab() {
             <div class="field">
               <span>Rebirth</span>
               <Choice
-                label="Rebirth" value={b.rebirth} options={[0, 1, 2, 3].map((r) => ({ value: r, name: r ? String(r) : 'None' }))}
+                label="Rebirth" value={b.rebirth} options={[0, 1].map((r) => ({ value: r, name: r ? 'Phoenix Rebirth' : 'None', off: !r && needsRebirth(b.character, b.job) ? 'Only a rebirth makes Phyllis a Voyager' : undefined }))}
                 onChange={(r) => store.change((x) => (x.rebirth = r))}
               />
             </div>
+            {needsRebirth(b.character, b.job) && <p class="note">The Voyager quest refuses Phyllis. She gets this class only by rebirth.</p>}
             {b.rebirth > 0 && (
               <p class="note">
                 Brings {[MYSTIC_POWER, REBIRTH_SKILL[b.job]].map((id) => engine.skills.get(id)?.name).join(' and ')} at level {b.rebirth}, and stronger attacks.
@@ -132,7 +133,7 @@ export function CharacterTab() {
                 .filter((h) => h.name === style)
                 .map((h) => (
                   <button
-                    key={h.item} type="button" role="radio" aria-checked={h.item === b.hair} aria-label={h.colour} title={h.colour}
+                    key={h.item} type="button" role="radio" aria-checked={h.item === b.hair} onKeyDown={arrows} aria-label={h.colour} title={h.colour}
                     style={{ background: COLOURS[h.colour] ?? '#777' }} onClick={() => store.change((x) => (x.hair = h.item))}
                   />
                 ))}

@@ -70,6 +70,18 @@ export function Stepper({ label, value, min, max, onChange, wide }: {
   );
 }
 
+/** Arrow keys walk through a group of radio buttons and choose, as in a form. */
+export function arrows(e: KeyboardEvent) {
+  const step = ['ArrowRight', 'ArrowDown'].includes(e.key) ? 1 : ['ArrowLeft', 'ArrowUp'].includes(e.key) ? -1 : 0;
+  const here = e.currentTarget as HTMLElement;
+  const all = [...(here.closest('[role=radiogroup]')?.querySelectorAll<HTMLButtonElement>('[role=radio]:not(:disabled)') ?? [])];
+  const next = all[(all.indexOf(here as HTMLButtonElement) + step + all.length) % all.length];
+  if (!step || !next) return;
+  e.preventDefault();
+  next.focus();
+  if (next.getAttribute('aria-checked') !== 'true') next.click();
+}
+
 export function Choice<T extends string | number>({ label, value, options, onChange }: {
   label: string; value: T; options: { value: T; name: string; off?: string }[]; onChange: (v: T) => void;
 }) {
@@ -77,7 +89,7 @@ export function Choice<T extends string | number>({ label, value, options, onCha
     <div class="choice" role="radiogroup" aria-label={label}>
       {options.map((o) => (
         <button
-          key={o.value} type="button" role="radio" aria-checked={o.value === value} disabled={o.off !== undefined} title={o.off}
+          key={o.value} type="button" role="radio" aria-checked={o.value === value} disabled={o.off !== undefined} title={o.off} onKeyDown={arrows}
           onClick={() => o.value !== value && onChange(o.value)}
         >
           {o.name}

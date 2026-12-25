@@ -121,3 +121,31 @@ describe('skills', () => {
     expect(s.hurt).toBeGreaterThan(0);
   });
 });
+
+describe('what one item can hold', () => {
+  test('bonuses that never vary use up places', () => {
+    // Read from `Creat_Item` and `ItemInstance`: five places, two of them taken by fixed bonuses.
+    const shield = e.items.get(2426)!;
+    expect(e.places(shield)).toBe(3);
+    const all = Object.fromEntries(e.rolls(shield).map((r) => [r.bonus, r.max]));
+    expect(Object.keys(e.tidyGear({ ...e.newGear(shield), roll: all }).roll)).toHaveLength(3);
+  });
+  test('the server refuses sockets and upgrades on apparel weapons', () => {
+    const knife = e.items.get(6473)!;
+    expect(e.canForge(knife)).toBe(false);
+    expect(e.tidyGear({ ...e.newGear(knife), sockets: 3, gems: [{ gem: 2, level: 5 }], level: 10 })).toMatchObject({ sockets: 0, gems: [], level: 0 });
+  });
+  test('a gem costs by the gem levels already on the item', () => {
+    const g = e.newGear(greatsword());
+    expect(e.gemCost(g)).toBe(100000);
+    expect(e.gemCost({ ...g, sockets: 2, gems: [{ gem: 2, level: 3 }, { gem: 3, level: 1 }] })).toBe(500000);
+  });
+  test('a look item decides about the light of the gems under it', () => {
+    const sword = e.data.items.find((i) => i.type === 1 && e.data.refine[i.id] && e.canForge(i))!;
+    const gem = e.gemsFor(sword)[0];
+    const gear = { ...e.newGear(sword), sockets: 1, gems: [{ gem: gem.no, level: 5 }] };
+    const bamboo = e.data.items.find((i) => i.name === 'Bamboo' && i.slots.includes(Slot.SwordRightApp))!;
+    expect(e.glow(gear)).not.toBeNull();
+    expect(e.glow(gear, bamboo.id)).toBeNull();
+  });
+});

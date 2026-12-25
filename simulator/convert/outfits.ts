@@ -25,8 +25,10 @@ const SHOP_TABS: Record<string, number[]> = { SubTabName7: [1], SubTabName8: [2]
 
 function readShop(items: Map<number, Item>): Pack[] {
   const text = readFileSync(join(SERVER, 'script/shop/apparels.lua'), 'latin1');
-  const line = /^\s*IGS\.Category\[MainTabName\]\[(SubTabName\d+)\].*?AddMallPack\(\s*"([^"]*)",\s*"[^"]*",\s*(\d+),\s*\d+,\s*\{([\d,\s]*)\}/gm;
-  return [...text.matchAll(line)].flatMap(([, tab, name, price, ids]) => {
+  const line = /^\s*IGS\.Category\[MainTabName\]\[(SubTabName\d+)\]\.Packs\[(\d+)\].*?AddMallPack\(\s*"([^"]*)",\s*"[^"]*",\s*(\d+),\s*\d+,\s*\{([\d,\s]*)\}/gm;
+  // A place in a tab that is filled twice shows only what was put there last.
+  const shown = new Map([...text.matchAll(line)].map((m) => [`${m[1]}/${m[2]}`, m]));
+  return [...shown.values()].flatMap(([, tab, , name, price, ids]) => {
     const characters = SHOP_TABS[tab];
     if (!characters) return [];
     return [{ name: name.trim(), price: Number(price), characters, items: ids.split(',').flatMap((id) => items.get(Number(id)) ?? []) }];
@@ -46,11 +48,11 @@ export function readOutfits(all: Item[]): Outfit[] {
 
   const out: Outfit[] = [];
   const seen = new Set<string>();
-  const add = (name: string, price: number | null, pieces: Map<number, Item>) => {
+  const add = (name: string, price: number | null, pieces: Map<number, Item>, extra: number[] = []) => {
     const items = CLOTHES.flatMap((s) => pieces.get(s)?.id ?? []);
     if (items.length < 2 || seen.has(items.join())) return;
     seen.add(items.join());
-    out.push({ name, price, items });
+    out.push({ name, price, items, extra });
   };
 
   const used = new Set<Item>();
@@ -62,13 +64,15 @@ export function readOutfits(all: Item[]): Outfit[] {
     }
     if (pieces.size < 2) continue;
     const names = new Set([...pieces.values()].map(family));
+    const extra: number[] = [];
     for (const item of [...names].flatMap((n) => spare.get(n) ?? [])) {
       const slot = place(item)!;
       if (pieces.has(slot) || !pack.characters.some((c) => bodies(item).includes(c))) continue;
       pieces.set(slot, item);
       used.add(item);
+      extra.push(item.id);
     }
-    add(pack.name.replace(/\s+Apparels?$/i, ''), pack.price, pieces);
+    add(pack.name.replace(/\s+Apparels?$/i, ''), pack.price, pieces, extra);
   }
 
   for (const items of spare.values()) {

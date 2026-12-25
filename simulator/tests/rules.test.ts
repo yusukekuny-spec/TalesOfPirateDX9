@@ -98,3 +98,33 @@ test('repair always ends with a legal build', () => {
   expect(b.buffs).toEqual([]);
   expect(repair(b, items, skills, data)).toEqual([]);
 });
+
+describe('repair', () => {
+  const plain = (id: number) => ({ id, roll: {}, sockets: 0, gems: [], level: 0 });
+  test('keeps a two-handed weapon and drops what the other hand holds', () => {
+    const two = find((i) => i.name === 'Two Handed Sword');
+    const shield = find((i) => i.name === 'Steel Shield');
+    const b = { ...newBuild(1), job: 1, level: 80, gear: { [Slot.Left]: plain(shield.id), [Slot.Right]: plain(two.id) } };
+    const gone = repair(b, items, skills, data);
+    expect(Object.keys(b.gear)).toEqual([String(Slot.Right)]);
+    expect(gone.join()).toContain(shield.name);
+  });
+  test('takes only hair for hair', () => {
+    const vest = find((i) => i.type === 22 && i.models.every(Boolean));
+    const b = { ...newBuild(1), hair: vest.id };
+    repair(b, items, skills, data);
+    expect(b.hair).toBe(data.defaults[0][0]);
+  });
+  test('gives only the rebirth that the server offers, and Phyllis is a Voyager only with it', () => {
+    const b = { ...newBuild(1), job: 9, level: 80, rebirth: 3 };
+    expect(repair(b, items, skills, data).join()).toContain('Rebirth');
+    expect(b.rebirth).toBe(1);
+    const voyager = { ...newBuild(3), job: 16, level: 80 };
+    repair(voyager, items, skills, data);
+    expect(voyager.rebirth).toBe(1);
+  });
+  test('says nothing odd', () => {
+    const b = { ...newBuild(1), job: 99, skills: { 62: 0 } };
+    expect(repair(b, items, skills, data).join()).not.toMatch(/null|undefined/);
+  });
+});

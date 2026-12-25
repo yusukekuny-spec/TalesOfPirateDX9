@@ -10,6 +10,8 @@ export interface Shape {
   indices: ArrayLike<number>;
   /** Picture that belongs to a model file; used when the effect names none. */
   texture?: string;
+  /** Faces to draw when the effect is blended; both when left out. */
+  side?: THREE.Side;
   matrixAt?: (time: number) => THREE.Matrix4;
 }
 
@@ -67,6 +69,7 @@ export async function loadShape(name: string): Promise<Shape | null> {
     uvs: uv ? (uv.array as Float32Array) : new Float32Array(g.getAttribute('position').count * 2),
     indices: g.index!.array,
     texture: asset.meta.materials[0]?.texture ?? '',
+    side: asset.meta.materials[0]?.cull === 1 ? THREE.DoubleSide : THREE.FrontSide,
   };
   const frames = asset.meta.matrixFrames;
   if (asset.matrixAnim && frames) {

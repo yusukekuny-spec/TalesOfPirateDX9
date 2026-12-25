@@ -1,10 +1,10 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { Item } from '../data.ts';
 import type { Gear } from '../engine/build.ts';
-import { type GemInfo, isCloak, MAX_ROLLS, rolled } from '../engine/engine.ts';
+import { CLOAK_ITEM, type GemInfo, isCloak, rolled } from '../engine/engine.ts';
 import { typeName, wearProblem } from '../engine/rules.ts';
 import { GEAR_SLOTS, ItemType, LOOK_SLOTS, SLOT_NAMES, type SlotId } from '../engine/slots.ts';
-import { BONUS_NAMES, bonusLines, gold, Icon, percent, Section, Stepper, useStore } from './common.tsx';
+import { arrows, BONUS_NAMES, bonusLines, gold, Icon, percent, Section, Stepper, useStore } from './common.tsx';
 
 const PAGE = 60;
 /** "Locked Slot" is no real item. Hair is chosen with the character. */
@@ -33,7 +33,7 @@ export function Slots({ slots, label, open, onOpen }: { slots: SlotId[]; label: 
         const item = gear[s] && store.engine.items.get(gear[s].id);
         return (
           <button
-            key={s} type="button" role="radio" aria-checked={open === s} class={item ? 'filled' : ''} data-slot={s}
+            key={s} type="button" role="radio" aria-checked={open === s} onKeyDown={arrows} class={item ? 'filled' : ''} data-slot={s}
             title={item ? `${SLOT_NAMES[s]}: ${item.name}` : `${SLOT_NAMES[s]}: empty`} onClick={() => onOpen(s)}
           >
             {item ? <Icon name={item.icon} label={item.name} size={34} /> : <span class="icon empty" />}
@@ -105,7 +105,8 @@ function Rolls({ item, gear, edit }: EditProps) {
   const fixed = bonusLines({ ...item, flat: Object.fromEntries(Object.entries(item.flat).filter(([k]) => isCloak(item) ? false : !rolls.some((r) => r.bonus === k))) });
   const optional = rolls.filter((r) => !r.always);
   const taken = Object.keys(gear.roll).length;
-  const room = taken < MAX_ROLLS;
+  const places = engine.places(item);
+  const room = taken < places;
   return (
     <div class="block">
       <h3>Bonuses</h3>
@@ -155,7 +156,7 @@ function Rolls({ item, gear, edit }: EditProps) {
                   edit((g) => {
                     g.roll = {};
                     for (const r of rolls) if (r.always) g.roll[r.bonus] = r[best];
-                    for (const r of optional) if (Object.keys(g.roll).length < MAX_ROLLS) g.roll[r.bonus] = r[best] || r.min;
+                    for (const r of optional) if (Object.keys(g.roll).length < places) g.roll[r.bonus] = r[best] || r.min;
                   })
                 }
               >
@@ -190,7 +191,7 @@ function Sockets({ item, gear, edit }: EditProps) {
       </h3>
       {gear.gems.map((g, i) => {
         const info = gems.find((x) => x.no === g.gem)!;
-        return <GemRow key={g.gem} info={info} level={g.level} edit={edit} index={i} itemLevel={item.level} />;
+        return <GemRow key={g.gem} info={info} level={g.level} edit={edit} index={i} cost={engine.gemCost(gear)} />;
       })}
       <div class="row">
         {gear.sockets < most && (
@@ -236,7 +237,7 @@ function Sockets({ item, gear, edit }: EditProps) {
   );
 }
 
-function GemRow({ info, level, edit, index, itemLevel }: { info: GemInfo; level: number; edit: EditProps['edit']; index: number; itemLevel: number }) {
+function GemRow({ info, level, edit, index, cost }: { info: GemInfo; level: number; edit: EditProps['edit']; index: number; cost: number }) {
   const { engine } = useStore();
   const next = level < info.max ? engine.forgeChance(level + 1) : null;
   // A failed try costs the gems but keeps the level.
@@ -251,7 +252,7 @@ function GemRow({ info, level, edit, index, itemLevel }: { info: GemInfo; level:
           {BONUS_NAMES[info.attr]} +{info.effect * level}
         </small>
         <small>
-          {next === null ? 'Highest level.' : `Level ${level + 1}: ${percent(next)} chance, ${gold(itemLevel * 100000)} a try, with a gem and a refining gem of level ${level + 1}.`}{' '}
+          {next === null ? 'Highest level.' : `Level ${level + 1}: ${percent(next)} chance, ${gold(cost)} a try, with a gem and a refining gem of level ${level + 1}.`}{' '}
           {tries > level && `Reaching level ${level} takes ${tries.toFixed(1)} tries on average.`}
         </small>
       </div>
@@ -266,7 +267,7 @@ function GemRow({ info, level, edit, index, itemLevel }: { info: GemInfo; level:
 function Upgrade({ item, gear, edit }: EditProps) {
   const { engine } = useStore();
   const { upgrade, upgradeCost, cloak } = engine.limits;
-  const cape = gear.level > 0 && !engine.canForge(item) ? true : item.id === 9604;
+  const cape = item.id === CLOAK_ITEM;
   if (!cape && !engine.canForge(item)) return null;
   const most = cape ? cloak : upgrade;
   const least = cape ? 1 : 0;
@@ -333,6 +334,8 @@ export function Browser({ slot, noPreview }: { slot: SlotId; noPreview: (item: I
       .sort((x, y) => (order === 'name' ? 0 : y.item.level - x.item.level) || x.item.name.localeCompare(y.item.name) || x.item.id - y.item.id);
   }, [inSlot, text, type, low, high, order, all, b.character, b.job, b.level]);
   const worn = b.gear[slot]?.id;
+  // A tab can be left with the keyboard while the pointer still rests on an item.
+  useEffect(() => () => void (store.preview.value = null), []);
   const consider = (item: Item | null) => (store.preview.value = item ? engine.sheet(store.trying(slot, item)) : null);
 
   return (

@@ -49,4 +49,5 @@ export function readTable(path: string): string[][] {
     .map((l) => l.split('\t').map((c) => c.trim()));
 }
 
-export const mtime = (path: string) => statSync(path).mtimeMs;
+/** Time of the last change in whole milliseconds, which is as fine as a copied time can be. */
+export const mtime = (path: string) => Math.trunc(statSync(path).mtimeMs);

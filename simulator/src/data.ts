@@ -220,6 +220,8 @@ export interface Outfit {
   /** Crystals in the server's shop; null when the shop does not sell it. */
   price: number | null;
   items: number[];
+  /** Pieces that belong to the outfit but are not in the shop's pack. */
+  extra: number[];
 }
 
 export interface GameData {

@@ -116,6 +116,13 @@ function makeTexture(image: ImageBitmap): THREE.Texture {
 /** Shared texture; do not change its offset or matrix, take `ownTexture` for that. */
 export const loadTexture = memo(async (file: string) => makeTexture(await bitmaps(file)));
 
+/** The same picture without repeating: outside it, its edge goes on. */
+export const loadClamped = memo(async (file: string) => {
+  const t = makeTexture(await bitmaps(file));
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+});
+
 export const ownTexture = async (file: string) => makeTexture(await bitmaps(file));
 
 export const loadEffect = memo(async (file: string) => (await (await fetchOk(`fx/${file}.json`)).json()) as EffectBundle);

@@ -231,7 +231,8 @@ export class ParticleSystem {
     const { life, random: spread } = this.def;
     p.live = true;
     p.life = random ? between(life / Math.max(1, spread), life) : life;
-    p.frameTime = p.life / this.sizes.length;
+    // On the ground every colour key lasts the whole life (`_CreateShade`).
+    p.frameTime = this.def.type === PartType.Shade ? p.life : p.life / this.sizes.length;
     p.time = 0;
     p.frame = 0;
   }
@@ -425,7 +426,7 @@ export class ParticleSystem {
       }
       switch (type) {
         case PartType.Snow:
-          p.pos.addScaledVector(p.old, dt).addScaledVector(p.accel, dt * dt * flip());
+          p.pos.addScaledVector(p.old, dt).addScaledVector(p.accel, dt * flip());
           break;
         case PartType.Fire:
           p.pos.addScaledVector(p.old, velocity * dt).addScaledVector(this.accel, dt * flip());
@@ -495,14 +496,14 @@ export class ParticleSystem {
       const p = this.particles[0];
       this.m.makeScale(this.sizes[0], this.sizes[0], 1).setPosition(p.pos.x, p.pos.y, 0.02);
       const shape = SHADE;
-      if (this.def.texture) ctx.batches.get(this.def.texture, this.def.srcBlend, this.def.destBlend, true).add(shape, shape.uvs, this.m, p.color);
+      if (this.def.texture) ctx.batches.get(this.def.texture, this.def.srcBlend, this.def.destBlend, true, false).add(shape, shape.uvs, this.m, p.color);
       return;
     }
     const eff = this.eff;
     if (!eff) {
       const texture = this.def.texture || this.shape?.texture;
       if (!this.shape || !texture) return;
-      const batch = ctx.batches.get(texture, this.def.srcBlend, this.def.destBlend, true);
+      const batch = ctx.batches.get(texture, this.def.srcBlend, this.def.destBlend, true, this.shape.texture !== undefined);
       for (const p of this.particles) {
         if (!p.live) continue;
         this.m.makeScale(p.size, p.size, p.size).setPosition(p.pos);
@@ -596,17 +597,20 @@ export class Ribbon {
 
   draw(batches: BatchSet) {
     if (!this.playing || this.track.length < 2 || !this.def.texture) return;
-    const batch = batches.get(this.def.texture, this.def.srcBlend, this.def.destBlend, true);
+    const batch = batches.get(this.def.texture, this.def.srcBlend, this.def.destBlend, true, false);
     const [r, g, b] = this.def.color;
     for (let i = 1; i < this.track.length; i++) {
       const p = this.track[i - 1];
       const q = this.track[i];
       const positions = Float32Array.from([...p.a.toArray(), ...p.b.toArray(), ...q.b.toArray(), ...q.a.toArray()]);
-      const shape: Shape = { positions, uvs: RIBBON_UV, indices: SHADE.indices };
+      // The client counts the picture on by one with every segment and does not repeat it: the first shows it, the rest its edge.
+      const uvs = i === 1 && this.samples === this.track.length ? RIBBON_UV : RIBBON_EDGE;
+      const shape: Shape = { positions, uvs, indices: SHADE.indices };
       // One alpha per segment: the client fades each sample point, segments are short enough.
       const alpha = Math.max(0, 1 - (p.age + q.age) / 2 / Math.max(this.def.life, 1e-3));
-      batch.add(shape, RIBBON_UV, IDENTITY, [r, g, b, alpha]);
+      batch.add(shape, uvs, IDENTITY, [r, g, b, alpha]);
     }
   }
 }
 const RIBBON_UV = Float32Array.from([0, 1, 0, 0, 1, 0, 1, 1]);
+const RIBBON_EDGE = Float32Array.from([1, 1, 1, 0, 1, 0, 1, 1]);

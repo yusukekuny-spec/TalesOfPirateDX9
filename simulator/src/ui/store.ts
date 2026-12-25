@@ -2,7 +2,7 @@ import { batch, computed, effect, signal } from '@preact/signals';
 import type { Item, Monster, Outfit, Skill, State } from '../data.ts';
 import { type Build, cloneBuild, newBuild, STAT_KEYS } from '../engine/build.ts';
 import type { Engine, Sheet, StatName } from '../engine/engine.ts';
-import { displaced, learnProblem, repair, skillCap, skillLevel, skillPoints, statPoints, usedSkillPoints, usedStats, wearProblem } from '../engine/rules.ts';
+import { displaced, learnProblem, repair, skillCap, skillLevel, skillPoints, statPoints, usedSkillPoints, usedStats, weaponProblem, wearProblem } from '../engine/rules.ts';
 import { LOOK_SLOTS, OUTFIT_SLOTS, type SlotId } from '../engine/slots.ts';
 import { decodeBuild, encodeBuild } from '../share.ts';
 
@@ -16,7 +16,7 @@ export interface Saved {
   time: number;
 }
 
-const KEY = { current: 'top-simulator.current', saved: 'top-simulator.saved' };
+const KEY = { current: 'top-simulator.current', saved: 'top-simulator.saved', unreadable: 'top-simulator.saved-unreadable' };
 
 /** Everything the page shows hangs on these signals. */
 export class Store {
@@ -34,18 +34,24 @@ export class Store {
   readonly compared = signal<[string, string] | null>(null);
   readonly monster = signal<Monster | null>(null);
   readonly missing = signal<string[]>([]);
+  /** The picture lacks something because a file could not be loaded. */
+  readonly broken = signal(false);
+  /** Counts the requests to load the picture again. */
+  readonly retries = signal(0);
   /** Another sheet to hold against the current one while something is being considered. */
   readonly preview = signal<Sheet | null>(null);
   private readonly past = signal<Build[]>([]);
   private readonly future = signal<Build[]>([]);
   private noticeTimer = 0;
+  /** Saved build that the open one came from. */
+  private origin = '';
 
   readonly sheet = computed(() => this.engine.sheet(this.build.value));
   readonly buffStates = computed<State[]>(() => {
     const b = this.build.value;
     return b.buffs.flatMap((id) => {
       const s = this.engine.skills.get(id);
-      return s ? this.engine.buffInfo(b, s).map((x) => x.state) : [];
+      return s && !weaponProblem(b, s, this.engine.items, this.engine.data) ? this.engine.buffInfo(b, s).map((x) => x.state) : [];
     });
   });
   readonly statsLeft = computed(() => statPoints(this.build.value.level) - usedStats(this.build.value));
@@ -56,31 +62,39 @@ export class Store {
   constructor(engine: Engine) {
     this.engine = engine;
     this.saved.value = this.readSaved();
+    // Another tab of this page saved or deleted a build.
+    window.addEventListener('storage', (e) => {
+      if (e.key === KEY.saved) this.saved.value = this.readSaved();
+    });
   }
 
   // --- Changing the build ---------------------------------------------------------------------
 
-  /** Apply a change, bring the build back inside the rules, and tell what that took away. */
-  change(run: (b: Build) => void, asked: string[] = []) {
+  /** Apply a change, bring the build back inside the rules, and tell what that took away. `asked` needs no telling, `also` does. */
+  change(run: (b: Build) => void, asked: string[] = [], also: string[] = []) {
     const next = cloneBuild(this.build.peek());
     run(next);
-    const gone = this.legal(next).filter((g) => !asked.includes(g));
+    const gone = [...also, ...this.legal(next)].filter((g) => !asked.includes(g));
     batch(() => {
+      if (gone.length) this.say(`Removed: ${gone.slice(0, 4).join(', ')}${gone.length > 4 ? ` and ${gone.length - 4} more` : ''}`);
+      this.preview.value = null;
+      // What changes nothing is no step to undo.
+      if (JSON.stringify(next) === JSON.stringify(this.build.peek())) return;
       this.past.value = [...this.past.peek().slice(-99), this.build.peek()];
       this.future.value = [];
       this.build.value = next;
-      this.preview.value = null;
-      if (gone.length) this.say(`Removed: ${gone.slice(0, 4).join(', ')}${gone.length > 4 ? ` and ${gone.length - 4} more` : ''}`);
     });
   }
 
   legal(b: Build): string[] {
     const gone = repair(b, this.engine.items, this.engine.skills, this.engine.data);
     for (const [slot, gear] of Object.entries(b.gear)) b.gear[Number(slot) as SlotId] = this.engine.tidyGear(gear!);
+    b.buffs = b.buffs.filter((id) => this.engine.isBuff(b, this.engine.skills.get(id)!));
     return gone;
   }
 
   replace(b: Build) {
+    this.origin = '';
     this.change((x) => {
       for (const k of Object.keys(x)) delete (x as unknown as Record<string, unknown>)[k];
       Object.assign(x, cloneBuild(b));
@@ -122,10 +136,17 @@ export class Store {
   }
 
   wear(slot: SlotId, item: Item) {
-    this.change((b) => {
-      for (const s of displaced(b, item, slot, this.engine.items)) delete b.gear[s];
-      b.gear[slot] = this.engine.newGear(item);
-    });
+    if (LOOK_SLOTS.includes(slot)) this.fashion.value = true;
+    const now = this.build.peek();
+    const others = displaced(now, item, slot, this.engine.items);
+    this.change(
+      (b) => {
+        for (const s of others) delete b.gear[s];
+        b.gear[slot] = this.engine.newGear(item);
+      },
+      [],
+      others.map((s) => `${this.engine.items.get(now.gear[s]!.id)!.name} (${item.name} takes its place)`),
+    );
   }
 
   /** The pieces of an outfit that this character can wear, with their slots. */
@@ -233,16 +254,31 @@ export class Store {
 
   // --- Saved builds ---------------------------------------------------------------------------
 
+  /** Reads each build by itself, so that one bad entry does not hide the others. What can not be read is kept aside. */
   private readSaved(): Saved[] {
+    let text: string | null = null;
     try {
-      const all = JSON.parse(localStorage.getItem(KEY.saved) ?? '[]') as Saved[];
-      return all.flatMap((s) => {
-        const build = this.checked(s.build);
-        return build && typeof s.id === 'string' ? [{ id: s.id, build, picture: String(s.picture ?? ''), time: Number(s.time) || 0 }] : [];
-      });
+      text = localStorage.getItem(KEY.saved);
     } catch {
       return [];
     }
+    if (!text) return [];
+    let all: unknown;
+    try {
+      all = JSON.parse(text);
+    } catch {
+      all = null;
+    }
+    const list = Array.isArray(all) ? (all as (Partial<Saved> | null)[]) : [null];
+    const good = list.flatMap((s) => {
+      const build = this.checked(s?.build);
+      return build && typeof s?.id === 'string' ? [{ id: s.id, build, picture: String(s.picture ?? ''), time: Number(s.time) || 0 }] : [];
+    });
+    if (good.length < list.length) {
+      write(KEY.unreadable, text);
+      this.say('Some saved builds could not be read. The others are here, and a copy of the original data is kept in this browser.', true);
+    }
+    return good;
   }
 
   /** Stored data may come from an older version of the page. */
@@ -258,15 +294,27 @@ export class Store {
   }
 
   save(picture: string) {
-    const build = cloneBuild(this.build.peek());
-    const old = this.saved.peek().find((s) => s.build.name === build.name);
-    const entry: Saved = { id: old?.id ?? crypto.randomUUID(), build, picture, time: Date.now() };
-    this.store([entry, ...this.saved.peek().filter((s) => s !== old)], old ? `Updated “${build.name}”` : `Saved “${build.name}”`);
+    const all = this.readSaved();
+    const now = this.build.peek();
+    // Only the build that was opened or saved here before is replaced; another one with the same name gets a number.
+    const old = all.find((s) => s.id === this.origin && s.build.name === now.name);
+    let name = now.name;
+    for (let n = 2; !old && all.some((s) => s.build.name === name); n++) name = `${now.name.slice(0, 54)} (${n})`;
+    if (name !== now.name) this.build.value = { ...now, name };
+    const entry: Saved = { id: old?.id ?? crypto.randomUUID(), build: cloneBuild(this.build.peek()), picture, time: Date.now() };
+    this.origin = entry.id;
+    this.store([entry, ...all.filter((s) => s !== old)], old ? `Updated “${name}”` : `Saved “${name}”`);
+  }
+
+  openSaved(s: Saved) {
+    this.replace(s.build);
+    this.origin = s.id;
   }
 
   forget(id: string) {
-    const gone = this.saved.peek().find((s) => s.id === id);
-    this.store(this.saved.peek().filter((s) => s.id !== id), gone ? `Deleted “${gone.build.name}”` : '');
+    const all = this.readSaved();
+    const gone = all.find((s) => s.id === id);
+    this.store(all.filter((s) => s.id !== id), gone ? `Deleted “${gone.build.name}”` : '');
     if (this.compared.peek()?.includes(id)) this.compared.value = null;
   }
 
@@ -291,9 +339,10 @@ export class Store {
   }
 
   async openLink(): Promise<boolean> {
-    const code = /^#b=([\w-]+)$/.exec(location.hash)?.[1];
-    if (!code) return false;
-    const build = await decodeBuild(code);
+    if (!location.hash.startsWith('#b=')) return false;
+    // A link copied out of a text can carry a stray character at its end.
+    const code = /^#b=([\w-]+)/.exec(location.hash)?.[1];
+    const build = code ? await decodeBuild(code) : null;
     history.replaceState(null, '', location.pathname + location.search);
     if (!build) {
       this.say('This link does not hold a readable build.', true);

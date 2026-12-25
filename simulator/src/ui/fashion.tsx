@@ -108,7 +108,7 @@ function Outfits({ noPreview }: { noPreview: (item: Item) => boolean }) {
                 </span>
                 <span>
                   {outfit.name}
-                  <small>{about(outfit, pieces.map((p) => p.slot))}</small>
+                  <small>{about(outfit, pieces)}</small>
                 </span>
                 {pieces.some((p) => noPreview(p.item)) && (
                   <em title="The client has no usable model for this outfit or a part of it">{pieces.every((p) => noPreview(p.item)) ? 'no preview' : 'partly no preview'}</em>
@@ -144,10 +144,12 @@ function distinct(all: Fitting[], character: number): Fitting[] {
   return [...best.values()];
 }
 
-function about(outfit: Outfit, slots: SlotId[]): string {
-  const lacks = OUTFIT_SLOTS.filter((s) => !slots.includes(s)).map((s) => PIECE_NAMES[s]);
+function about(outfit: Outfit, pieces: Fitting['pieces']): string {
+  const lacks = OUTFIT_SLOTS.filter((s) => !pieces.some((p) => p.slot === s)).map((s) => PIECE_NAMES[s]);
+  const extra = pieces.filter((p) => outfit.extra.includes(p.item.id)).map((p) => PIECE_NAMES[p.slot]);
   return [
     outfit.price === null ? 'Not in the shop' : `${outfit.price} crystals`,
+    extra.length > 0 && `${extra.join(' and ')} not in the shop’s pack`,
     lacks.length > 0 && `no ${lacks.join(' or ')}`,
   ].filter(Boolean).join(', ');
 }

@@ -6,7 +6,7 @@ import { loadSkeleton, loadTexture, ownTexture } from './assets.ts';
 import type { EffectPlayer, PointSource, Running } from './effects.ts';
 import { FPS, Part, type PlayOptions, Rig } from './figure.ts';
 import { gripMatrix } from './grip.ts';
-import { applyTransparency } from './materials.ts';
+import { applyTransparency, setBlend } from './materials.ts';
 
 export interface WornItem {
   item: Item;
@@ -95,6 +95,8 @@ export class Character extends Figure {
   private revision = 0;
   /** Things in the current look that have no picture in the client. */
   missing: string[] = [];
+  /** A file of the current look could not be loaded, as when the connection broke. */
+  broken = false;
 
   constructor(data: GameData, manifest: Manifest, effects: EffectPlayer) {
     super(effects);
@@ -106,7 +108,10 @@ export class Character extends Figure {
   /** Shows a new look; calls are handled one after another and only the latest is drawn. */
   setLook(look: Look): Promise<void> {
     const mine = ++this.revision;
-    this.job = this.job.then(() => (mine === this.revision ? this.apply(look, mine) : undefined)).catch((e) => console.error(e));
+    this.job = this.job.then(() => (mine === this.revision ? this.apply(look, mine) : undefined)).catch((e) => {
+      this.broken = true;
+      console.error(e);
+    });
     return this.job;
   }
 
@@ -130,13 +135,13 @@ export class Character extends Figure {
     return { model: usable(this.items.get(this.data.defaults[i][slot])) ?? '', hat: false };
   }
 
-  /** The weapon as shown: its look item when one fits, with the glow of the real one. */
+  /** The weapon as shown: its look item when one fits. */
   private weapon(look: Look, hand: Hand): { worn: WornItem; model: string } | null {
     const real = look.worn[hand === 'left' ? Slot.Left : Slot.Right];
     if (!real) return null;
     const slot = weaponLookSlot(real.item.type, hand);
     const cover = slot === null ? undefined : look.worn[slot];
-    for (const worn of [cover && { ...real, item: cover.item }, real]) {
+    for (const worn of [cover, real]) {
       if (!worn) continue;
       const model = worn.item.models[look.character - 1];
       if (model && this.models.item.has(model)) return { worn, model };
@@ -147,6 +152,7 @@ export class Character extends Figure {
 
   private async apply(look: Look, revision: number) {
     this.missing = [];
+    this.broken = false;
     if (look.character !== this.who) {
       const asset = await loadSkeleton(String(this.data.characters[look.character - 1].model).padStart(4, '0'));
       this.strip();
@@ -178,18 +184,21 @@ export class Character extends Figure {
       for (const f of freshHands) f?.held?.part.dispose();
       return;
     }
+    this.broken = freshParts.some((f) => f?.model && (!f.part || f.part.incomplete)) || freshHands.some((f, i) => wantHands[i].weapon && f && (!f.held || f.held.part.incomplete));
     for (const f of freshParts) {
       if (!f) continue;
       this.parts.get(f.slot)?.part.dispose();
       this.parts.delete(f.slot);
       if (!f.part) continue;
-      this.parts.set(f.slot, { model: f.model, part: f.part });
+      // Without its picture a part is loaded again next time.
+      this.parts.set(f.slot, { model: f.part.incomplete ? '' : f.model, part: f.part });
       this.object.add(f.part.object);
     }
     for (const f of freshHands) {
       if (!f) continue;
       this.dropWeapon(f.hand);
       if (!f.held) continue;
+      if (f.held.part.incomplete) f.held.key = '';
       this.held.set(f.hand, f.held);
       this.object.add(f.held.part.object);
       await this.startWeaponEffects(f.held, look.character);
@@ -227,6 +236,9 @@ export class Character extends Figure {
           overlay.color.setHex(0xffffff);
         } else overlay.visible = false;
         applyTransparency(overlay, lit.blend, lit.opacity);
+        // The client changes the blend factors only where the model names some; others keep the usual mix.
+        const { materials } = part.asset.meta;
+        if (!materials[Math.min(1, materials.length - 1)].srcBlend) setBlend(overlay, 5, 6);
         overlay.needsUpdate = true;
         held.light = { lit, map: lit.anim ? map : null };
       }
@@ -239,7 +251,7 @@ export class Character extends Figure {
       const m = itemPoint(held.part, id);
       if (!m) return false;
       this.object.updateMatrix();
-      out.fromArray(m).premultiply(held.matrix).premultiply(this.object.matrix);
+      out.fromArray(m).premultiply(held.part.local).premultiply(held.matrix).premultiply(this.object.matrix);
       return true;
     };
   }
@@ -304,7 +316,7 @@ export class Character extends Figure {
     }
     for (const [key, w] of want) {
       if (this.aura.has(key)) continue;
-      const run = await this.effects.attach(w.id, { point: w.point, points: this.points, loop: true, scale: w.scale });
+      const run = await this.effects.attach(w.id, { point: w.point, points: this.points, owner: this.object, loop: true, scale: w.scale });
       if (run) this.aura.set(key, run);
       else if (!key.startsWith('light')) this.missing.push(this.aurasName(look, w.id));
     }

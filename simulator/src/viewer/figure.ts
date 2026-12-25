@@ -51,6 +51,11 @@ export class Part {
     return new Part(asset, materials, skeleton);
   }
 
+  /** A picture of this model could not be loaded. */
+  get incomplete(): boolean {
+    return this.materials.some((m) => m.userData.incomplete);
+  }
+
   /** The object's local matrix, including its own animation. */
   get local(): THREE.Matrix4 {
     return this.asset.matrixAnim ? this.moved : this.base;
