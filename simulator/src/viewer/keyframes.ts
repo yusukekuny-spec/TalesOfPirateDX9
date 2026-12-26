@@ -213,7 +213,7 @@ export class Keyframes {
       const texture = (p.type === EffType.FrameTex ? p.frameTextures[s.uvIndex] : p.texture) || s.shape.texture || '';
       if (!texture) continue;
       const uv = s.uv.length === s.shape.uvs.length && !model ? s.uv : s.shape.uvs;
-      ctx.batches.get(texture, p.srcBlend, p.destBlend, p.alpha).add(s.shape, uv, this.m, s.color as Rgba);
+      ctx.batches.get(texture, p.srcBlend, p.destBlend, p.alpha, model, p.alpha ? s.shape.side : undefined).add(s.shape, uv, this.m, s.color as Rgba);
     }
     this.drawn = true;
   }

@@ -4,6 +4,7 @@ import {
   BONUS, type Bonus, type EffectInfo, type GameData, type Hair, type Item, type ItemRefine, type LitTexture,
   type MagicGroup, type MagicSingle, type Monster, type RefineEffect, type Skill, type CoralNeed, SkillNeed, type State, type Stone,
 } from '../src/data.ts';
+import { readOutfits } from './outfits.ts';
 import { CLIENT, FileIndex, readTable, SERVER } from './paths.ts';
 
 const serverTables = new FileIndex(SERVER);
@@ -319,6 +320,7 @@ export function readTables(): Tables {
   return {
     itemRows,
     items,
+    outfits: readOutfits(items),
     skills,
     states: server('skilleff.txt').filter((r) => r.length > 33).map(readState),
     // Ordinary monsters use their own skeleton files; type 5 is "fights the player".

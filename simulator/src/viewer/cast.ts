@@ -17,6 +17,8 @@ export interface CastInfo {
   range: number[] | null;
   /** States put on the target, and one left on the ground. */
   states: { state: State; own: boolean; ground: boolean }[];
+  /** Milliseconds between two normal attacks. */
+  interval: number;
   onHit?: () => void;
   onEnd?: () => void;
 }
@@ -68,6 +70,7 @@ export class Caster {
     let struck = false;
     return character.play(pose, {
       loop: false,
+      speed: this.speed(skill, pose, info.interval),
       onKey: () => {
         struck = true;
         this.frame(skill, info, 0);
@@ -79,6 +82,19 @@ export class Caster {
         info.onEnd?.();
       },
     });
+  }
+
+  /**
+   * Normal attacks are stretched to fill the time until the next one (`_UseSkill`, `CharacterModel::PlayPose`); all others
+   * run at their own speed. Unless the poses are drawn at random, their lengths are evened out first.
+   */
+  private speed(skill: Skill, pose: number, interval: number): number {
+    if (skill.playCount !== 1 || interval <= 0) return 1;
+    const length = (p: number) => this.stage.character.poseLength(p);
+    const poses = skill.poses.filter((p) => length(p) > 0);
+    const average = poses.reduce((n, p) => n + length(p), 0) / (poses.length || 1);
+    const seconds = skill.playType === 1 || !average ? length(pose) : average;
+    return seconds > 0 ? seconds / (interval / 1000) : 1;
   }
 
   private get hasTarget() {
@@ -99,7 +115,7 @@ export class Caster {
       skill.actionEffects.forEach((id, i) => {
         if (id <= 0) return;
         const wide = skill.distance === 0 && skill.actionEffectTypes[i] === 1 && info.range?.[0] === Shape.Circle;
-        void effects.attach(id, { point: skill.actionDummies[i] ?? -1, points: character.points, loop: false, size: wide ? info.range![1] / 100 : undefined });
+        void effects.attach(id, { point: skill.actionDummies[i] ?? -1, points: character.points, owner: character.object, loop: false, size: wide ? info.range![1] / 100 : undefined });
       });
     }
     const weapon = character.weaponInUse;
@@ -134,13 +150,13 @@ export class Caster {
     const at = this.aim(skill);
     if (skill.groundEffect > 0) void effects.at(skill.groundEffect, at);
     const who = skill.helpful === 1 ? character : this.hasTarget ? target : null;
-    if (who && skill.targetEffect > 0) void effects.attach(skill.targetEffect, { point: skill.targetDummy, points: who.points, loop: false });
+    if (who && skill.targetEffect > 0) void effects.attach(skill.targetEffect, { point: skill.targetDummy, points: who.points, owner: who.object, loop: false });
     for (const s of info.states) {
       if (s.ground && s.state.areaEffect > 0) this.show(effects.at(s.state.areaEffect, at, undefined, true));
       const on = s.own ? character : this.hasTarget ? target : null;
       // Lasting states of the character are shown by `setAuras`.
       if (on && s.state.effect > 0 && !this.auras.has(s.state.id)) {
-        this.show(effects.attach(s.state.effect, { point: s.state.dummy, points: on.points, loop: true }));
+        this.show(effects.attach(s.state.effect, { point: s.state.dummy, points: on.points, owner: on.object, loop: true }));
       }
     }
     info.onHit?.();
@@ -160,7 +176,7 @@ export class Caster {
     }
     for (const s of states) {
       if (!this.wanted.has(s.id) || this.auras.has(s.id)) continue;
-      void this.stage.effects.attach(s.effect, { point: s.dummy, points: this.stage.character.points, loop: true }).then((run) => {
+      void this.stage.effects.attach(s.effect, { point: s.dummy, points: this.stage.character.points, owner: this.stage.character.object, loop: true }).then((run) => {
         if (!run) return;
         if (this.wanted.has(s.id) && !this.auras.has(s.id)) this.auras.set(s.id, run);
         else run.stop();

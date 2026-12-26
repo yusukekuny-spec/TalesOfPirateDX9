@@ -83,6 +83,7 @@ export function forgeValue(gear: Gear): number {
 }
 
 export const CLOAK_ITEM = 9604;
+const APPAREL_DURABILITY = 25000;
 
 const within = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : lo));
 
@@ -136,8 +137,9 @@ export class Engine {
   private gearSpec(gear: Gear, slot: number) {
     const item = this.items.get(gear.id)!;
     const inst: [number, number][] = [];
+    const places = this.places(item);
     for (const [b, pct] of Object.entries(gear.roll) as [Bonus, number][]) {
-      if (item.flat[b] && inst.length < MAX_ROLLS) inst.push([VAL + BONUS.indexOf(b), rolled(item, b, pct)]);
+      if (item.flat[b] && inst.length < places) inst.push([VAL + BONUS.indexOf(b), rolled(item, b, pct)]);
     }
     if (item.id === CLOAK_ITEM) {
       // Made with 1 % of each range, then one more point per level (`Creat_Item`, `Cloak_Upgrade`).
@@ -227,20 +229,32 @@ export class Engine {
     return r;
   }
 
-  /** Bonuses that this item can be found with. */
-  rolls(item: Item): RollInfo[] {
-    if (!item.instanced || item.id === CLOAK_ITEM) return [];
+  /** What the server's script can put on an item, whether or not the item has a range for it. */
+  private drawn(item: Item) {
     const key = `${item.type}/${item.level > 10}`;
     let list = this.rollCache.get(key);
     if (!list) {
       list = this.ask<{ id: number; min: number; max: number; usual: number; always: boolean }[]>(`SIM.rolls(${toLua(this.record(item))}, 60)`);
       this.rollCache.set(key, list);
     }
-    return list.flatMap(({ id, min, max, usual, always }) => {
+    return list;
+  }
+
+  /** Bonuses that this item can be found with. */
+  rolls(item: Item): RollInfo[] {
+    if (!item.instanced || item.id === CLOAK_ITEM) return [];
+    return this.drawn(item).flatMap(({ id, min, max, usual, always }) => {
       const bonus = BONUS[id - VAL];
       const range = bonus && item.flat[bonus];
       return range && range[0] !== range[1] ? [{ bonus, min, max, usual, always }] : [];
     });
+  }
+
+  /** Bonuses of `rolls` that fit on one item. Those that never vary, and come with every drop, use up places too. */
+  places(item: Item): number {
+    if (!item.instanced || item.id === CLOAK_ITEM) return MAX_ROLLS;
+    const varies = new Set(this.rolls(item).map((r) => VAL + BONUS.indexOf(r.bonus)));
+    return Math.max(0, MAX_ROLLS - this.drawn(item).filter((d) => d.always && !varies.has(d.id)).length);
   }
 
   /** A fresh item: the bonuses that every drop has as good as monsters drop them, the optional ones left out. */
@@ -256,15 +270,15 @@ export class Engine {
     const roll: Gear['roll'] = {};
     // Bonuses that every drop has come first, so that they never fall to the limit.
     const rolls = [...this.rolls(item)].sort((a, b) => Number(b.always) - Number(a.always));
-    let free = MAX_ROLLS;
+    let free = this.places(item);
     for (const r of rolls) {
       const pct = gear.roll[r.bonus] ?? (r.always ? r.usual : undefined);
       if (pct === undefined || free-- <= 0) continue;
       roll[r.bonus] = Math.round(within(pct, r.min, r.max));
     }
     const { sockets: most, upgrade, cloak } = this.limits;
-    const sockets = Math.round(within(gear.sockets, 0, most));
     const fit = this.gemsFor(item);
+    const sockets = fit.length ? Math.round(within(gear.sockets, 0, most)) : 0;
     const gems: SocketGem[] = [];
     for (const g of gear.gems) {
       const info = fit.find((f) => f.no === g.gem);
@@ -274,9 +288,13 @@ export class Engine {
     return { id: gear.id, roll, sockets, gems, level: Math.round(level) };
   }
 
-  canForge = (item: Item) => this.forgeable.has(item.type);
+  /** The scripts refuse sockets, gems and upgrades on "apparel": everything with a maximum durability of 25000. */
+  canForge = (item: Item) => this.forgeable.has(item.type) && item.durability[0] !== APPAREL_DURABILITY;
   /** `CheckStoneType` */
   gemsFor = (item: Item) => (this.canForge(item) ? this.gems.filter((g) => g.equip.includes(item.type)) : []);
+
+  /** Gold for one try at raising or placing a gem (`getforge_money_main`). */
+  gemCost = (gear: Gear) => (1 + gear.gems.reduce((n, g) => n + g.level, 0)) * 100000;
 
   /** Chance of raising a gem in a socket to `level`. `fruit` is the level of the forging fruit's blessing. */
   forgeChance = (level: number, fruit = 0) => this.ask<number>(`SIM.rate('Forging_Success_Rate', ${level}, ${fruit})`);
@@ -291,15 +309,15 @@ export class Engine {
       'SIM.encode({ sockets = Server.Socket.Limit, socketCost = Server.Socket.Cost, upgrade = Server.Equipment.Upgrade.Limit, upgradeCost = Server.Equipment.Upgrade.Cost, cloak = Server.Cloak.Level })',
     );
 
-  /** Light and effects of the gems, following the client. */
-  glow(gear: Gear): Glow | null {
+  /** Light and effects of the gems, following the client. Under a look item, that item decides (`SetForgeEffect`). */
+  glow(gear: Gear, shownAs = gear.id): Glow | null {
     if (!gear.gems.length) return null;
     const types = [0, 1, 2].map((i) => {
       const g: SocketGem | undefined = gear.gems[i];
       return g ? (this.data.stones.find((s) => s.id === g.gem)?.type ?? -1) : -1;
     });
     const kind = this.ask<number>(`SIM.glow(${types.join(', ')})`);
-    return glowOf(this.data, gear.id, kind, gear.gems.reduce((n, g) => n + g.level, 0));
+    return glowOf(this.data, shownAs, kind, gear.gems.reduce((n, g) => n + g.level, 0));
   }
 
   /** Numbers of a skill at a level: cost, cooldown, area. */

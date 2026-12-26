@@ -14,6 +14,10 @@ const WHO: Record<number, number[]> = {
   0: [1, 2, 3, 4], 1: [1, 2, 3], 2: [1, 3], 4: [1, 3, 4], 5: [3, 4],
   8: [2], 9: [1, 3], 12: [1, 3], 13: [3, 4], 14: [3, 4], 16: [1, 3, 4],
 };
+/** The server's Goddess offers only the first rebirth; the other two are switched off. */
+export const MAX_REBIRTH = 1;
+/** The Voyager quest refuses Phyllis: only the rebirth can make her one. */
+export const needsRebirth = (character: number, job: number) => character === 3 && job === 16;
 /** Class that has to come before. */
 export const PARENT: Record<number, number> = { 8: 1, 9: 1, 12: 2, 13: 5, 14: 5, 16: 4 };
 export const CLASSES = Object.keys(WHO).map(Number);
@@ -131,17 +135,20 @@ export const typeName = (type: number, data: GameData) => OWN_TYPE_NAMES[type] ?
 /** Brings a build back inside the rules after a change; returns what was taken away. */
 export function repair(b: Build, items: Map<number, Item>, skills: Map<number, Skill>, data: GameData): string[] {
   const gone: string[] = [];
+  const className = (job: number) => data.classNames[job] ?? 'that this server does not have';
   b.level = Math.min(MAX_LEVEL, Math.max(1, Math.trunc(b.level) || 1));
   if (!mayBecome(b.character, b.job)) {
-    gone.push(`Class ${data.classNames[b.job]}`);
+    gone.push(`Class ${className(b.job)}`);
     const parent = PARENT[b.job];
     b.job = parent !== undefined && mayBecome(b.character, parent) ? parent : 0;
   }
   while (b.level < classLevel(b.job)) {
-    gone.push(`Class ${data.classNames[b.job]} (needs level ${classLevel(b.job)})`);
+    gone.push(`Class ${className(b.job)} (needs level ${classLevel(b.job)})`);
     b.job = PARENT[b.job] ?? 0;
   }
-  b.rebirth = isSecondClass(b.job) ? Math.min(3, Math.max(0, Math.trunc(b.rebirth) || 0)) : 0;
+  const rebirth = Math.max(0, Math.trunc(b.rebirth) || 0);
+  b.rebirth = isSecondClass(b.job) ? Math.max(Math.min(MAX_REBIRTH, rebirth), needsRebirth(b.character, b.job) ? 1 : 0) : 0;
+  if (rebirth > b.rebirth) gone.push(b.rebirth ? `Rebirth ${rebirth} (the server offers only the first)` : 'Rebirth');
 
   for (const k of STAT_KEYS) b.stats[k] = Math.min(STAT_MAX, Math.max(STAT_MIN, Math.trunc(b.stats[k]) || STAT_MIN));
   let over = usedStats(b) - statPoints(b.level);
@@ -153,7 +160,10 @@ export function repair(b: Build, items: Map<number, Item>, skills: Map<number, S
   }
 
   const hair = items.get(b.hair);
-  if (!hair?.models[b.character - 1]) b.hair = data.defaults[b.character - 1][0];
+  if (b.hair !== data.defaults[b.character - 1][0] && !data.hairs.some((h) => h.item === b.hair && h.characters.includes(b.character))) {
+    if (hair && data.hairs.some((h) => h.item === b.hair)) gone.push(`${hair.name} (hair of another character)`);
+    b.hair = data.defaults[b.character - 1][0];
+  }
 
   for (const [s, gear] of Object.entries(b.gear)) {
     const slot = Number(s) as SlotId;
@@ -164,6 +174,15 @@ export function repair(b: Build, items: Map<number, Item>, skills: Map<number, S
       delete b.gear[slot];
     }
   }
+  // Two items may ask for the same hand. The right hand comes first, as it holds the weapon.
+  for (const slot of [Slot.Right, ...(Object.keys(b.gear).map(Number) as SlotId[])]) {
+    const item = b.gear[slot] && items.get(b.gear[slot].id);
+    if (!item) continue;
+    for (const s of displaced(b, item, slot, items)) {
+      gone.push(`${items.get(b.gear[s]!.id)!.name} (${item.name} takes its place)`);
+      delete b.gear[s];
+    }
+  }
 
   // Taking one skill away can break another that builds on it.
   for (let again = true; again; ) {
@@ -172,7 +191,7 @@ export function repair(b: Build, items: Map<number, Item>, skills: Map<number, S
       const skill = skills.get(Number(id));
       const why = skill ? learnProblem(b, skill, 1, skills, data) : 'unknown';
       if (why || !skill || level < 1) {
-        if (skill) gone.push(`${skill.name} (${why})`);
+        if (skill && why) gone.push(`${skill.name} (${why})`);
         delete b.skills[Number(id)];
         again = true;
       } else b.skills[Number(id)] = Math.min(Math.trunc(level), skillCap(skill, b.job));
@@ -191,7 +210,7 @@ export function repair(b: Build, items: Map<number, Item>, skills: Map<number, S
     if (--b.skills[id] < 1) delete b.skills[id];
     extra--;
   }
-  b.buffs = b.buffs.filter((id) => skillLevel(b, id) > 0);
+  b.buffs = [...new Set(b.buffs)].filter((id) => skillLevel(b, id) > 0);
   return gone;
 }
 

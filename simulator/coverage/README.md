@@ -1,6 +1,6 @@
 # Asset coverage
 
-Written by `npm run convert`. Every row of the item table is listed in [items.csv](items.csv) with its status and the reason
+Written by `npm run convert -- --coverage`. Every row of the item table is listed in [items.csv](items.csv) with its status and the reason
 when something is missing.
 
 | Items | In the table | Converted | Partly | No preview |

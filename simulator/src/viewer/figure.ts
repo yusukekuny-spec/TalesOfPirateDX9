@@ -51,6 +51,11 @@ export class Part {
     return new Part(asset, materials, skeleton);
   }
 
+  /** A picture of this model could not be loaded. */
+  get incomplete(): boolean {
+    return this.materials.some((m) => m.userData.incomplete);
+  }
+
   /** The object's local matrix, including its own animation. */
   get local(): THREE.Matrix4 {
     return this.asset.matrixAnim ? this.moved : this.base;
@@ -131,6 +136,7 @@ export class Rig {
   private fade = 0;
   private readonly fromQ: THREE.Quaternion[];
   private readonly fromP: THREE.Vector3[];
+  private readonly fromM: THREE.Matrix4[];
   private readonly qa = new THREE.Quaternion();
   private readonly qb = new THREE.Quaternion();
   private readonly pa = new THREE.Vector3();
@@ -147,6 +153,8 @@ export class Rig {
     this.skeleton = new THREE.Skeleton(this.bones, asset.invBind);
     this.fromQ = this.bones.map(() => new THREE.Quaternion());
     this.fromP = this.bones.map(() => new THREE.Vector3());
+    this.fromM = asset.meta.shaped.map(() => new THREE.Matrix4());
+    for (const i of asset.meta.shaped) this.bones[i].matrixAutoUpdate = false;
     this.pose(0, 0, 0);
   }
 
@@ -168,6 +176,7 @@ export class Rig {
       this.fromQ[i].copy(b.quaternion);
       this.fromP[i].copy(b.position);
     });
+    this.asset.meta.shaped.forEach((bone, i) => this.fromM[i].copy(this.bones[bone].matrix));
     this.fade = this.playing ? FADE : 0;
     this.playing = {
       first: a[0], last: a[1], keys: a.slice(2), time: 0, loop: options.loop ?? true, speed: options.speed ?? 1, fired: 0,
@@ -224,6 +233,10 @@ export class Rig {
         b.quaternion.slerp(this.fromQ[i], keep);
         b.position.lerp(this.fromP[i], keep);
       });
+      this.asset.meta.shaped.forEach((bone, i) => {
+        const m = this.bones[bone].matrix.elements;
+        this.fromM[i].elements.forEach((v, k) => (m[k] += (v - m[k]) * keep));
+      });
     }
   }
 
@@ -239,8 +252,19 @@ export class Rig {
         if (meta.moving[i]) this.pa.lerp(this.pb.fromArray(position, at + b * 3), t);
       }
       this.bones[i].quaternion.copy(this.qa);
-      this.bones[i].position.copy(this.pa).multiplyScalar(meta.step);
+      this.bones[i].position.copy(this.pa);
     }
+    // Stretched, slanted or mirrored bones take the matrix of the file as it is.
+    const { shape } = this.asset;
+    if (!shape) return;
+    meta.shaped.forEach((bone, i) => {
+      const from = (i * meta.frames + a) * 9;
+      const to = (i * meta.frames + b) * 9;
+      const v = (k: number) => shape[from + k] + (shape[to + k] - shape[from + k]) * t;
+      const { matrix, position: p } = this.bones[bone];
+      matrix.set(v(0), v(3), v(6), p.x, v(1), v(4), v(7), p.y, v(2), v(5), v(8), p.z, 0, 0, 0, 1);
+      this.bones[bone].matrixWorldNeedsUpdate = true;
+    });
   }
 
   private readQ(from: Int16Array, at: number, q: THREE.Quaternion) {

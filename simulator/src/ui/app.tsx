@@ -6,14 +6,15 @@ import { CharacterTab } from './character.tsx';
 import { StoreContext } from './common.tsx';
 import { DamageTab } from './damage.tsx';
 import { EquipmentTab } from './equipment.tsx';
+import { FashionTab } from './fashion.tsx';
 import { SkillsTab } from './skills.tsx';
 import { StatSheet } from './stats.tsx';
 import type { Store, Tab } from './store.ts';
 import { View, type ViewHandle } from './view.tsx';
 
 const TABS: { id: Tab; name: string }[] = [
-  { id: 'character', name: 'Character' }, { id: 'equipment', name: 'Equipment' }, { id: 'skills', name: 'Skills' },
-  { id: 'damage', name: 'Damage' }, { id: 'builds', name: 'Builds' },
+  { id: 'character', name: 'Character' }, { id: 'equipment', name: 'Equipment' }, { id: 'fashion', name: 'Fashion' },
+  { id: 'skills', name: 'Skills' },  { id: 'damage', name: 'Damage' }, { id: 'builds', name: 'Builds' },
 ];
 /** Slots whose items show on the character, by the folder of their models. */
 const HANDS = [6, 9, 26, 27, 28, 29, 30, 31, 32, 33];
@@ -114,6 +115,7 @@ export function App({ store, manifest }: { store: Store; manifest: Manifest }) {
           <div class="scroll" role="tabpanel" id="panel" aria-labelledby={`tab-${tab}`} key={tab}>
             {tab === 'character' && <CharacterTab />}
             {tab === 'equipment' && <EquipmentTab noPreview={noPreview} />}
+            {tab === 'fashion' && <FashionTab noPreview={noPreview} />}
             {tab === 'skills' && <SkillsTab onPlay={play} />}
             {tab === 'damage' && <DamageTab onPlay={play} />}
             {tab === 'builds' && <BuildsTab onSave={save} onShare={(b) => void share(b)} />}

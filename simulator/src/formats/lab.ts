@@ -13,6 +13,11 @@ export interface Lab {
   rotation: Float32Array[];
   /** Local translation: `frames` entries, or a single one when the bone never moves. */
   position: Float32Array[];
+  /**
+   * Bones that are stretched, slanted or mirrored in some frame, which a rotation cannot tell: the
+   * three rows of their matrix per frame. Null for all others.
+   */
+  shape: (Float32Array | null)[];
 }
 
 const NO_PARENT = 0xffffffff;
@@ -33,25 +38,41 @@ export function parseLab(bytes: Uint8Array): Lab {
   for (let i = 0; i < dummyCount; i++) dummies.push({ id: r.u32(), parentBone: r.u32(), matrix: r.f32s(16) });
   const rotation: Float32Array[] = [];
   const position: Float32Array[] = [];
+  const shape: Lab['shape'] = [];
   for (let b = 0; b < boneCount; b++) {
     const root = bones[b].parent >>> 0 === NO_PARENT;
     if (keyType === 3) {
       position.push(r.f32s(3 * (version >= 0x1003 || root ? frames : 1)));
       rotation.push(r.f32s(4 * frames));
+      shape.push(null);
     } else if (keyType === 1 || keyType === 2) {
       const cols = keyType === 1 ? 3 : 4;
       const pos = new Float32Array(frames * 3);
       const rot = new Float32Array(frames * 4);
+      const rows = new Float32Array(frames * 9);
       for (let f = 0; f < frames; f++) {
         const m = r.f32s(4 * cols);
         pos.set([m[3 * cols], m[3 * cols + 1], m[3 * cols + 2]], f * 3);
         rot.set(quatFromRows(m, cols), f * 4);
+        for (let k = 0; k < 3; k++) rows.set(m.subarray(k * cols, k * cols + 3), f * 9 + k * 3);
       }
       position.push(pos);
       rotation.push(rot);
+      shape.push(onlyTurns(rows) ? null : rows);
     } else throw new Error(`unknown key type ${keyType}`);
   }
-  return { version, frames, bones, invBind, dummies, rotation, position };
+  return { version, frames, bones, invBind, dummies, rotation, position, shape };
+}
+
+/** True when all matrices are rotations: rows of length one at right angles, not mirrored. */
+function onlyTurns(rows: Float32Array): boolean {
+  for (let i = 0; i < rows.length; i += 9) {
+    const [a, b, c, d, e, f, g, h, k] = rows.subarray(i, i + 9);
+    const off = [a * a + b * b + c * c - 1, d * d + e * e + f * f - 1, g * g + h * h + k * k - 1, a * d + b * e + c * f, a * g + b * h + c * k, d * g + e * h + f * k];
+    if (off.some((v) => !(Math.abs(v) < 2e-3))) return false;
+    if (a * (e * k - f * h) - b * (d * k - f * g) + c * (d * h - e * g) < 0) return false;
+  }
+  return true;
 }
 
 /** Quaternion of a row-vector rotation matrix, which is the transpose of the column-vector one. */

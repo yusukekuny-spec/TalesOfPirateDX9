@@ -41,7 +41,7 @@ export function StatSheet() {
       {store.buffStates.value.length > 0 && <p class="note">With {store.buffStates.value.map((s) => s.name).join(', ')} running.</p>}
       {idle.length > 0 && (
         <p class="note warn">
-          {idle.map((s) => SLOT_NAMES[s]).join(', ')}: this item only counts with a look item worn over it.
+          {idle.map((s) => SLOT_NAMES[s]).join(', ')}: this item only counts with fashion worn over it.
         </p>
       )}
     </aside>

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { mkdir, rename, utimes, writeFile } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { applyColorKey, decodePicture, encodePicture, ScrambledTexture } from './images.ts';
 import { CLIENT, FileIndex, mtime, OUT } from './paths.ts';
@@ -56,13 +56,17 @@ export class TextureStore {
     const file = `${folder}/${bare}${extname(path).toLowerCase() === '.dds' ? '.d' : ''}${suffix}.webp`;
     const target = join(OUT, 'tex', file);
     this.written.add(file);
-    if (existsSync(target) && mtime(target) > mtime(path)) return { file, problem: '' };
+    if (existsSync(target) && mtime(target) === mtime(path)) return { file, problem: '' };
     try {
       let picture = await decodePicture(readFileSync(path), extname(path).toLowerCase());
       if (alpha && !path.toLowerCase().endsWith('.dds')) picture = applyColorKey(picture, colorKey);
       const bytes = await encodePicture(picture, alpha);
       await mkdir(join(OUT, 'tex', folder), { recursive: true });
-      await writeFile(target, bytes);
+      // The finished file carries the time of its source, so neither an older replacement nor half a file passes for current.
+      await writeFile(`${target}.part`, bytes);
+      const { atime, mtime: time } = statSync(path);
+      await utimes(`${target}.part`, atime, time);
+      await rename(`${target}.part`, target);
       return { file, problem: '' };
     } catch (e) {
       this.written.delete(file);

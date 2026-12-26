@@ -24,7 +24,7 @@ interface Extra {
 const csv = (v: string | number) => (/[",\n]/.test(String(v)) ? `"${String(v).replaceAll('"', '""')}"` : String(v));
 
 /** Write `coverage/items.csv` (every row of the item table) and `coverage/README.md` (the totals). */
-export async function writeCoverage(results: ItemResult[], extra: Extra): Promise<string> {
+export async function writeCoverage(results: ItemResult[], extra: Extra) {
   const dir = join(SIM, 'coverage');
   await mkdir(dir, { recursive: true });
   const rows = results.map((r) => [r.id, r.name, r.kind, r.type, r.status, r.icon ? 'yes' : 'no', r.notes.join('; ')].map(csv).join(','));
@@ -47,7 +47,7 @@ export async function writeCoverage(results: ItemResult[], extra: Extra): Promis
     join(dir, 'README.md'),
     `# Asset coverage
 
-Written by \`npm run convert\`. Every row of the item table is listed in [items.csv](items.csv) with its status and the reason
+Written by \`npm run convert -- --coverage\`. Every row of the item table is listed in [items.csv](items.csv) with its status and the reason
 when something is missing.
 
 | Items | In the table | Converted | Partly | No preview |
@@ -72,6 +72,9 @@ ${left.join('\n')}
 Effects that the client's table names but does not contain: ${missingEffects.join(', ') || 'none'}.
 `,
   );
+}
+
+export function totals(results: ItemResult[]): string {
   const t = (s: ItemResult['status']) => results.filter((r) => r.status === s).length;
   return `items: ${t('converted')} converted, ${t('partly')} partly, ${t('no preview')} without preview, ${t('left out')} left out`;
 }

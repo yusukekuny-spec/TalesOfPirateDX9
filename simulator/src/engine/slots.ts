@@ -16,6 +16,8 @@ export const SLOT_NAMES: Record<number, string> = {
 
 export const GEAR_SLOTS: SlotId[] = [0, 1, 2, 3, 4, 9, 6, 5, 7, 8, 10, 11, 12, 13, 14, 15];
 export const LOOK_SLOTS: SlotId[] = [19, 21, 22, 23, 25, 28, 32, 29, 31, 27, 26, 30, 33];
+/** The look slots that an outfit fills. */
+export const OUTFIT_SLOTS: SlotId[] = [19, 21, 22, 23];
 
 export const ItemType = {
   Sword: 1, Greatsword: 2, Bow: 3, Gun: 4, Blade: 5, Fists: 6, Dagger: 7, Pouch: 8, Staff: 9, Hammer: 10, Shield: 11, Arrow: 12, Bullet: 13,
@@ -36,6 +38,15 @@ export function weaponLookSlot(type: number, hand: 'left' | 'right'): SlotId | n
     default: return null;
   }
 }
+
+/** The hand and weapon type that a weapon look covers. */
+export function coveredBy(slot: SlotId): { type: number; hand: 'left' | 'right' } | null {
+  for (const hand of ['right', 'left'] as const) {
+    for (const type of Object.values(ItemType)) if (weaponLookSlot(type, hand) === slot) return { type, hand: LEFT_LOOKS.includes(slot) ? 'left' : hand };
+  }
+  return null;
+}
+const LEFT_LOOKS: SlotId[] = [Slot.SwordLeftApp, Slot.BowApp, Slot.ShieldApp];
 
 /** Column of the pose table for the weapons in hand (`__wield_state` in CharacterModel.cpp). */
 export function stanceOf(left: number, right: number): number {

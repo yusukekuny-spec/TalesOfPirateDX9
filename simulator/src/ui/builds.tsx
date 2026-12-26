@@ -62,7 +62,7 @@ export function BuildsTab({ onSave, onShare }: { onSave: () => void; onShare: (b
                 <small>{describe(s.build)}</small>
                 {s.id !== CURRENT && (
                   <div class="row">
-                    <button type="button" class="small" onClick={() => store.replace(s.build)}>
+                    <button type="button" class="small" onClick={() => store.openSaved(s)}>
                       Open
                     </button>
                     <button type="button" class="small" onClick={() => onShare(s.build)}>
@@ -70,7 +70,14 @@ export function BuildsTab({ onSave, onShare }: { onSave: () => void; onShare: (b
                     </button>
                     {asking === s.id ? (
                       <>
-                        <button type="button" class="small bad" onClick={() => (store.forget(s.id), setChosen(chosen.filter((c) => c !== s.id)))}>
+                        <button
+                          type="button" class="small bad" ref={(el) => el?.focus()}
+                          onClick={() => {
+                            store.forget(s.id);
+                            setChosen(chosen.filter((c) => c !== s.id));
+                            document.getElementById('tab-builds')?.focus();
+                          }}
+                        >
                           Really delete
                         </button>
                         <button type="button" class="small" onClick={() => setAsking(null)}>
@@ -101,6 +108,9 @@ export function BuildsTab({ onSave, onShare }: { onSave: () => void; onShare: (b
     </>
   );
 }
+
+/** The browser keeps the keyboard inside, and closes it with Escape. */
+const showModal = (el: HTMLDialogElement | null) => void (el && !el.open && el.showModal());
 
 /** Two builds side by side; the better value of each row stands out. */
 export function Compare() {
@@ -138,11 +148,11 @@ export function Compare() {
     </tr>
   );
   return (
-    <div class="compare" role="dialog" aria-modal="true" aria-label="Compare builds" onKeyDown={(e) => e.key === 'Escape' && (store.compared.value = null)}>
+    <dialog class="compare" ref={showModal} aria-label="Compare builds" onClose={() => (store.compared.value = null)}>
       <div>
         <header>
           <h2>Compare</h2>
-          <button type="button" ref={(el) => el?.focus()} onClick={() => (store.compared.value = null)}>
+          <button type="button" onClick={() => (store.compared.value = null)}>
             Close
           </button>
         </header>
@@ -186,6 +196,6 @@ export function Compare() {
           </table>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

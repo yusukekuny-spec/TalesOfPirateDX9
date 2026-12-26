@@ -53,6 +53,7 @@ export async function makeMaterial(src: ModelMaterial, vertexColors = false): Pr
     ? new THREE.MeshBasicMaterial({ map, vertexColors })
     : new THREE.MeshLambertMaterial({ map, vertexColors });
   if (!map) m.color.setHex(NEUTRAL);
+  m.userData.incomplete = src.texture !== '' && !map;
   m.side = src.cull === 1 ? THREE.DoubleSide : src.cull === 2 ? THREE.BackSide : THREE.FrontSide;
   if (src.alphaTest) m.alphaTest = 129 / 255;
   applyTransparency(m, src.transp, src.opacity);

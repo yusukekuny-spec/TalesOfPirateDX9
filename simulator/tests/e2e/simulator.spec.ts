@@ -94,6 +94,47 @@ test('items for others are explained, not wearable', async ({ page }) => {
   await expect(page.locator('[data-item]:disabled').first()).toContainText(/Only for|Needs level/);
 });
 
+test('fashion: outfits, single pieces and weapon looks', async ({ page }) => {
+  const errors = await open(page);
+  await tab(page, 'Fashion');
+  const hp = await stat(page, 'MXHP');
+  await page.getByLabel('Search outfits').fill('Mario');
+  const mario = page.locator('[data-outfit="5637,5638,5639,5640"]');
+  await mario.click();
+  await expect(mario).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.slots .filled')).toHaveCount(4);
+  await expect(page.locator('.missing')).toHaveCount(0);
+  // Fashion changes no stats.
+  expect(await stat(page, 'MXHP')).toBe(hp);
+  await page.getByRole('button', { name: 'Fashion shown' }).click();
+  await expect(page.getByRole('button', { name: 'Fashion shown' })).toHaveAttribute('aria-pressed', 'false');
+
+  // Another outfit without a hat takes the old hat off, and shows fashion again.
+  await page.getByLabel('Search outfits').fill('Warrior Frock');
+  await page.locator('[data-outfit="5381,5382,5383"]').click();
+  await expect(page.locator('.slots .filled')).toHaveCount(3);
+  await expect(page.getByRole('button', { name: 'Fashion shown' })).toHaveAttribute('aria-pressed', 'true');
+
+  // A weapon look asks for its weapon.
+  await page.locator('[data-slot="28"]').click();
+  await page.locator('[data-item]').first().click();
+  await expect(page.locator('.slots .filled')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Pick one' }).click();
+  await expect(page.getByRole('tab', { name: 'Equipment' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByLabel('Item type').selectOption({ label: 'Sword' });
+  await page.locator('[data-item]').first().click();
+  await tab(page, 'Fashion');
+  await expect(page.getByRole('button', { name: 'Pick one' })).toHaveCount(0);
+
+  await page.reload();
+  await tab(page, 'Fashion');
+  await expect(page.locator('.slots .filled')).toHaveCount(4);
+  await page.getByRole('button', { name: 'Take all off' }).click();
+  await expect(page.locator('.slots .filled')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Fashion shown' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('skills follow class, prerequisites and points, and buffs count', async ({ page }) => {
   const errors = await open(page);
   await champion(page);
@@ -150,6 +191,13 @@ test('save, compare, link and reload', async ({ page, context }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
+  // Nothing changed, so there is nothing new to undo; the arrow keys walk through choices.
+  await tab(page, 'Character');
+  await page.getByRole('radio', { name: 'Carsise' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('radio', { name: 'Phyllis' })).toBeChecked();
+  await page.locator('.top').getByRole('button', { name: 'Undo' }).click();
+
   await page.locator('.top').getByRole('button', { name: 'Copy link' }).click();
   await expect(page.getByRole('status')).toContainText('copied');
   const link = await page.evaluate(() => navigator.clipboard.readText());
@@ -157,16 +205,54 @@ test('save, compare, link and reload', async ({ page, context }) => {
   await expect(page.locator('.top .name')).toHaveText('One');
 
   const other = await (await context.browser()!.newContext()).newPage();
-  await open(other, link);
+  await open(other, `${link}.`);
   expect(await stat(other, 'STR')).toBe(100);
   await expect(other.locator('.top .name')).toHaveText('One');
   expect(errors).toEqual([]);
 });
 
+test('saved builds survive a second tab and a damaged entry', async ({ page, context }) => {
+  await open(page);
+  const second = await context.newPage();
+  await open(second);
+  const save = async (p: Page, name: string) => {
+    await tab(p, 'Builds');
+    await p.getByRole('textbox', { name: 'Name' }).fill(name);
+    await p.getByRole('textbox', { name: 'Name' }).press('Tab');
+    await p.locator('.panel').getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(p.locator(`[data-build="${name}"] img`)).toBeVisible();
+  };
+  await save(page, 'A');
+  await save(second, 'B');
+  await expect(page.locator('[data-build="B"] img')).toBeVisible();
+  await expect(second.locator('[data-build="A"] img')).toBeVisible();
+
+  await page.evaluate(() => {
+    const key = 'top-simulator.saved';
+    localStorage.setItem(key, JSON.stringify([null, ...JSON.parse(localStorage.getItem(key)!)]));
+  });
+  await page.reload();
+  await expect(page.getByRole('status')).toContainText('could not be read');
+  await tab(page, 'Builds');
+  await expect(page.locator('.saved img')).toHaveCount(2);
+  // The open build came from nowhere after the reload, so it does not replace the saved one of the same name.
+  await page.locator('.panel').getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.locator('.saved img')).toHaveCount(3);
+});
+
+test('tells when the picture can not be loaded, and tries again', async ({ page }) => {
+  await page.route('**/game/mdl/character/**', (r) => r.abort());
+  await page.goto('/');
+  await expect(page.locator('.broken')).toBeVisible({ timeout: 20_000 });
+  await page.unroute('**/game/mdl/character/**');
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.locator('.broken')).toHaveCount(0);
+});
+
 test('works on a phone without sideways scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await open(page);
-  for (const name of ['Character', 'Equipment', 'Skills', 'Damage', 'Builds']) {
+  for (const name of ['Character', 'Equipment', 'Fashion', 'Skills', 'Damage', 'Builds']) {
     await tab(page, name);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name).toBe(true);
   }

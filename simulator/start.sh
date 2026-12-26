@@ -96,7 +96,7 @@ for folder in ../Client ../server; do
   [[ -d "$folder" ]] || fail "The folder $folder is missing. Keep the simulator folder inside the game's repository."
 done
 
-# What answers on a port: "ours" (the simulator), "other" (another program) or "free".
+# What answers on a port: "ours" (the simulator of this folder), "copy" (that of another folder), "other" (another program) or "free".
 on_port() {
   node -e '
     const port = Number(process.argv[1]);
@@ -105,23 +105,45 @@ on_port() {
     socket.on("error", () => say("free"));
     socket.on("connect", async () => {
       const page = await fetch(`http://localhost:${port}/`, { signal: AbortSignal.timeout(3000) }).then((r) => r.text()).catch(() => "");
-      say(page.includes("Tales of Pirates character simulator") ? "ours" : "other");
+      let built = "";
+      try { built = require("node:fs").readFileSync("dist/index.html", "utf8"); } catch {}
+      say(!page.includes("Tales of Pirates character simulator") ? "other" : page === built ? "ours" : "copy");
     });' "$1"
+}
+
+# Has the simulator been updated since the page was built?
+outdated() {
+  [[ -n "$(find src convert index.html vite.config.ts package-lock.json -newer dist/index.html -print -quit)" ]]
 }
 
 # Double-clicked again while it runs: show the page that is there.
 show_running() {
+  if outdated; then
+    # The running window serves whatever has been built last, so it can stay open.
+    running=true
+    return
+  fi
+  open_running
+}
+open_running() {
   echo "The simulator is already running at http://localhost:$port/"
   if $browser && command -v xdg-open >/dev/null; then setsid xdg-open "http://localhost:$port/" >/dev/null 2>&1 & sleep 1; fi
   exit 0
 }
 
+other_copy() { fail "The simulator of another folder already runs at http://localhost:$port/. Close its window first, or choose another port: ./start.sh 8080"; }
+
+running=false
 case "$(on_port "$port")" in
   ours) show_running ;;
+  copy) other_copy ;;
   other)
     [[ -z "$chosen" ]] || fail "Another program uses port $port. Choose another one: ./start.sh 8080"
     while [[ "$(on_port "$port")" == other ]]; do port=$((port + 1)); done
-    [[ "$(on_port "$port")" != ours ]] || show_running
+    case "$(on_port "$port")" in
+      ours) show_running ;;
+      copy) other_copy ;;
+    esac
     echo "Another program uses port 5180, so this time it is port $port. Builds saved under the other address do not show here."
     ;;
 esac
@@ -145,6 +167,11 @@ npm run --silent convert
 echo "Building the page..."
 npm run --silent build -- --logLevel error
 exec 9<&-
+
+if $running; then
+  echo "The simulator has been updated. Reload the page if it is still open."
+  open_running
+fi
 
 echo
 echo "The simulator runs at http://localhost:$port/"

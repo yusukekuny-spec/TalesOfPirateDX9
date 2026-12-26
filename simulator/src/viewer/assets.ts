@@ -66,15 +66,19 @@ export const loadModel = memo(async (path: string): Promise<ModelAsset> => {
 export interface SkeletonAsset {
   meta: SkeletonMeta;
   rotation: Int16Array;
-  position: Int16Array;
+  position: Float32Array;
   /** Where each bone's positions start in `position`. */
   positionAt: number[];
+  /** Matrices of the bones in `meta.shaped`, one bone after the other. */
+  shape: Float32Array | null;
   invBind: THREE.Matrix4[];
   dummies: Map<number, { bone: number; matrix: THREE.Matrix4 }>;
 }
 
-export const loadSkeleton = memo(async (name: string): Promise<SkeletonAsset> => {
-  const file = unpack<SkeletonMeta>(await (await fetchOk(`anim/${name}.bin`)).arrayBuffer());
+export const loadSkeleton = memo(async (name: string) => readSkeleton(await (await fetchOk(`anim/${name}.bin`)).arrayBuffer()));
+
+export function readSkeleton(bytes: ArrayBuffer): SkeletonAsset {
+  const file = unpack<SkeletonMeta>(bytes);
   const { meta } = file;
   const inv = file.get<Float32Array>('invBind');
   const positionAt: number[] = [];
@@ -88,11 +92,12 @@ export const loadSkeleton = memo(async (name: string): Promise<SkeletonAsset> =>
     rotation: file.get('rotation'),
     position: file.get('position'),
     positionAt,
+    shape: file.has('shape') ? file.get('shape') : null,
     // The game keeps row-vector matrices; the same sixteen numbers read as columns are ours.
     invBind: meta.bones.map((_, i) => new THREE.Matrix4().fromArray(inv, i * 16)),
     dummies: new Map(meta.dummies.map((d) => [d.id, { bone: d.bone, matrix: new THREE.Matrix4().fromArray(d.matrix) }])),
   };
-});
+}
 
 const bitmaps = memo(async (file: string) => {
   const blob = await (await fetchOk(`tex/${file}`)).blob();
@@ -115,6 +120,13 @@ function makeTexture(image: ImageBitmap): THREE.Texture {
 
 /** Shared texture; do not change its offset or matrix, take `ownTexture` for that. */
 export const loadTexture = memo(async (file: string) => makeTexture(await bitmaps(file)));
+
+/** The same picture without repeating: outside it, its edge goes on. */
+export const loadClamped = memo(async (file: string) => {
+  const t = makeTexture(await bitmaps(file));
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+});
 
 export const ownTexture = async (file: string) => makeTexture(await bitmaps(file));
 

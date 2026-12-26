@@ -2,7 +2,7 @@ import { effect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Manifest, Skill } from '../data.ts';
 import type { Build } from '../engine/build.ts';
-import type { SlotId } from '../engine/slots.ts';
+import { LOOK_SLOTS, Slot, type SlotId, weaponLookSlot } from '../engine/slots.ts';
 import { Caster } from '../viewer/cast.ts';
 import type { Look } from '../viewer/character.ts';
 import { Stage } from '../viewer/stage.ts';
@@ -14,11 +14,18 @@ const POSES = [2, 3, 5, 6, 16, 18, 19, 20, 21, 22, 23, 17];
 /** Skills that reach no further than this are used right in front of the target, in centimetres. */
 const CLOSE = 400;
 
-function lookOf(store: Store, b: Build, armed: boolean): Look {
+function lookOf(store: Store, b: Build, armed: boolean, fashion: boolean): Look {
   const worn: Look['worn'] = {};
   for (const [slot, gear] of Object.entries(b.gear)) {
+    if (!fashion && LOOK_SLOTS.includes(Number(slot) as SlotId)) continue;
     const item = store.engine.items.get(gear!.id);
     if (item) worn[Number(slot) as SlotId] = { item, glow: store.engine.glow(gear!), level: gear!.level };
+  }
+  // The gems of the real weapon shine through its look, in the way of the look item.
+  for (const [slot, hand] of [[Slot.Right, 'right'], [Slot.Left, 'left']] as const) {
+    const real = worn[slot];
+    const cover = real && worn[weaponLookSlot(real.item.type, hand) ?? slot];
+    if (cover && cover !== real) cover.glow = store.engine.glow(b.gear[slot]!, cover.item.id);
   }
   return { character: b.character, hair: b.hair, worn, armed };
 }
@@ -52,10 +59,14 @@ export function View({ manifest, onReady }: { manifest: Manifest; onReady: (view
       effect(() => {
         const b = store.build.value;
         const armed = store.armed.value;
+        const fashion = store.fashion.value;
+        void store.retries.value;
         const basic = store.engine.basicAttack(b);
         s.setReach(basic && basic.distance > CLOSE ? 'far' : 'near');
-        void s.character.setLook(lookOf(store, b, armed)).then(() => {
-          if (store.build.peek() === b) store.missing.value = [...new Set(s.character.missing)];
+        void s.character.setLook(lookOf(store, b, armed, fashion)).then(() => {
+          if (store.build.peek() !== b) return;
+          store.missing.value = [...new Set(s.character.missing)];
+          store.broken.value = s.character.broken;
         });
       }),
       effect(() => caster.setAuras(store.buffStates.value)),
@@ -79,7 +90,7 @@ export function View({ manifest, onReady }: { manifest: Manifest; onReady: (view
         store.armed.value = true;
         const monster = store.monster.peek() ?? engine.data.monsters[0];
         const result = engine.damage(b, monster, skill, level, 20);
-        const info = { range: engine.numbers(skill, level).range, states: result?.states ?? [] };
+        const info = { range: engine.numbers(skill, level).range, states: result?.states ?? [], interval: engine.sheet(b).stats.ASPD };
         const turn = ++asked;
         void caster.prepare(skill, info).then(() => {
           // Only the last skill asked for is played, and none after the view has closed.
@@ -114,11 +125,24 @@ export function View({ manifest, onReady }: { manifest: Manifest; onReady: (view
         </p>
       )}
       {missing.length > 0 && <p class="missing">No picture in the client for: {missing.join(', ')}</p>}
+      {store.broken.value && (
+        <p class="missing broken">
+          Some files of the picture could not be loaded. Is the simulator still running?{' '}
+          <button type="button" class="small" onClick={() => store.retries.value++}>
+            Try again
+          </button>
+        </p>
+      )}
       {!failed && (
         <div class="tools">
           <button type="button" class="small toggle" aria-pressed={store.armed.value} onClick={() => (store.armed.value = !store.armed.value)}>
             Weapons drawn
           </button>
+          {LOOK_SLOTS.some((s) => store.build.value.gear[s]) && (
+            <button type="button" class="small toggle" aria-pressed={store.fashion.value} onClick={() => (store.fashion.value = !store.fashion.value)}>
+              Fashion shown
+            </button>
+          )}
           <select
             aria-label="Pose" value={0}
             onChange={(e) => {

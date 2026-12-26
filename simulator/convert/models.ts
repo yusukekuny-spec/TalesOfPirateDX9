@@ -162,28 +162,29 @@ export function convertSkeleton(path: string, actions: Record<number, number[]>)
     }
   });
 
-  let largest = 0;
-  for (const p of lab.position) for (const v of p) largest = Math.max(largest, Math.abs(v));
-  const step = Math.max(largest, 1e-6) / 32767;
   const moving = lab.position.map((p) => {
     if (p.length === 3) return false;
-    return order.some((f) => [0, 1, 2].some((k) => Math.abs(p[f * 3 + k] - p[order[0] * 3 + k]) > step));
+    return order.some((f) => [0, 1, 2].some((k) => Math.abs(p[f * 3 + k] - p[order[0] * 3 + k]) > 1e-6));
   });
   const position: number[] = [];
   lab.position.forEach((p, b) => {
     const at = p.length === 3 ? [0] : moving[b] ? order : [order[0]];
-    for (const f of at) for (let k = 0; k < 3; k++) position.push(Math.round(p[f * 3 + k] / step));
+    for (const f of at) for (let k = 0; k < 3; k++) position.push(p[f * 3 + k]);
   });
+
+  const shaped = lab.shape.flatMap((s, b) => (s ? [b] : []));
+  const shape = new Float32Array(shaped.length * frames * 9);
+  shaped.forEach((b, n) => order.forEach((f, i) => shape.set(lab.shape[b]!.subarray(f * 9, f * 9 + 9), (n * frames + i) * 9)));
 
   const meta: SkeletonMeta = {
     bones: lab.bones.map((b) => ({ name: b.name, parent: b.parent >= 0 && b.parent < bones ? b.parent : -1 })),
     dummies: lab.dummies.map((d) => ({ id: d.id, bone: d.parentBone < bones ? d.parentBone : -1, matrix: [...d.matrix].map(round) })),
     frames,
     moving,
-    step,
+    shaped,
     actions: table,
   };
   const invBind = new Float32Array(bones * 16);
   lab.invBind.forEach((m, i) => invBind.set(m, i * 16));
-  return pack(meta, { rotation, position: Int16Array.from(position), invBind });
+  return pack(meta, { rotation, position: Float32Array.from(position), invBind, ...(shaped.length ? { shape } : {}) });
 }

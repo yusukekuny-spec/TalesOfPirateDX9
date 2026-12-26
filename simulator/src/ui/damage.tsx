@@ -16,8 +16,8 @@ export function DamageTab({ onPlay }: { onPlay: (skill: Skill, level: number) =>
   const b = store.build.value;
   const monster = store.monster.value;
 
-  const { attacks, helps, blocked } = useMemo(() => {
-    if (!monster) return { attacks: [], helps: [], blocked: [] };
+  const { attacks, helps, blocked, bare } = useMemo(() => {
+    if (!monster) return { attacks: [], helps: [], blocked: [], bare: false };
     const learned = engine.data.skills
       .filter((s) => s.kind === 'active' && s.fn.effect && s.srcType !== 2 && skillLevel(b, s.id) > 0)
       .map((skill) => ({ skill, why: weaponProblem(b, skill, engine.items, engine.data) }));
@@ -30,6 +30,7 @@ export function DamageTab({ onPlay }: { onPlay: (skill: Skill, level: number) =>
       if (result) all.push({ skill, level, result });
     }
     return {
+      bare: !basic,
       blocked: learned.filter((x) => x.why && x.skill.helpful !== 1),
       attacks: all.filter((a) => a.skill.helpful !== 1),
       helps: all.filter((a) => a.skill.helpful === 1 && (a.result.healed > 0 || a.result.states.some((s) => s.healed > 0))),
@@ -45,6 +46,7 @@ export function DamageTab({ onPlay }: { onPlay: (skill: Skill, level: number) =>
             {attacks.map((a) => (
               <AttackRow key={a.skill.id} attack={a} hp={monster.attr.MXHP ?? 0} onPlay={onPlay} />
             ))}
+            {bare && <p class="note">The server has no normal attack for what you hold. Axes and pickaxes, for example, are only tools.</p>}
             {blocked.map((x) => (
               <p class="note" key={x.skill.id}>
                 {x.skill.name}: {x.why}.
