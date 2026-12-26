@@ -5,13 +5,16 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import { convertEffect, effectExists } from '../../simulator/convert/effects.ts';
-import { convertModel, convertSkeleton } from '../../simulator/convert/models.ts';
+import { convertModel } from '../../simulator/convert/models.ts';
 import { CLIENT, FileIndex, OUT } from '../../simulator/convert/paths.ts';
 import { readTables } from '../../simulator/convert/tables.ts';
 import { TextureStore } from '../../simulator/convert/textures.ts';
 import type { Monster } from '../../simulator/src/data.ts';
 import type { Game, Models } from '../app/types.ts';
+import { buildScenes } from './scene.ts';
+import { buildSkeleton } from './skeleton.ts';
 import { int, table } from './tables.ts';
 
 async function each<T>(list: Iterable<T>, run: (value: T) => Promise<void>) {
@@ -72,10 +75,12 @@ export async function buildModels(game: Game, site: string, log: (s: string) => 
 
   // Figures with a skeleton of their own, and figures that wear items like players.
   const looks: Models['looks'] = {};
+  const lifts: Models['lifts'] = {};
   const beings: Monster[] = [];
   for (const r of table('characterinfo.txt').filter((x) => x.length > 90)) {
     const id = int(r[0]);
     const parts = r.slice(8, 16).map(int);
+    if (int(r[27])) lifts[id] = int(r[27]) / 100;
     const scale = (r[r.length - 2] ?? '').split(',').map(Number.parseFloat);
     const being = {
       id, name: '', icon: '', modelType: int(r[3]), ctrl: 0, model: int(r[5]), suit: int(r[6]), parts, action: int(r[20]), level: 0, attr: {},
@@ -112,7 +117,7 @@ export async function buildModels(game: Game, site: string, log: (s: string) => 
     const path = skeletonFiles.find(`${name4(model)}.lab`);
     if (!path || skeletons.has(name4(model))) return;
     try {
-      hand(`anim/${name4(model)}`, convertSkeleton(path, list));
+      hand(`anim/${name4(model)}`, buildSkeleton(path, list));
       skeletons.add(name4(model));
     } catch {
       // As above.
@@ -134,25 +139,35 @@ export async function buildModels(game: Game, site: string, log: (s: string) => 
   const ids = new Set(Array.from({ length: 12 }, (_, i) => 4100 + i));
   for (const i of items) if (i.effect) for (let k = 0; k < (i.slots.includes(15) ? 4 : 1); k++) ids.add(i.effect[0] + k);
   for (const i of game.items) if (i.type === 59 && i.effect) ids.add(i.effect);
-  const effects = tables.effects.filter((e) => ids.has(e.id));
   const ready = new Set<string>();
-  await each(new Set(effects.map((e) => e.file)), async (file) => {
-    if (!/\.(par|eff)$/.test(file) || !effectExists(file)) return;
-    try {
-      const { bundle } = await convertEffect(file, textures, wanted.effect);
-      hand(`fx/${file}`, JSON.stringify(bundle));
-      ready.add(file);
-    } catch {
-      // As above.
-    }
+  const convertEffects = async (wantedIds: Set<number>) => {
+    const own = tables.effects.filter((e) => wantedIds.has(e.id));
+    await each(new Set(own.map((e) => e.file)), async (file) => {
+      if (ready.has(file) || !/\.(par|eff)$/.test(file) || !effectExists(file)) return;
+      try {
+        const { bundle } = await convertEffect(file, textures, wanted.effect);
+        hand(`fx/${file}`, JSON.stringify(bundle));
+        ready.add(file);
+      } catch {
+        // As above.
+      }
+    });
+    return new Set(own.filter((e) => ready.has(e.file)).map((e) => e.id));
+  };
+  await convertEffects(ids);
+  log('3D: maps');
+  const lands = await buildScenes(game.maps, {
+    hand, squeeze: (path, content) => hand(path, deflateRawSync(content, { level: 9 })), textures, each, log,
+    effects: (list) => { for (const id of list) ids.add(id); return convertEffects(list); },
   });
+  const effects = tables.effects.filter((e) => ids.has(e.id));
   await convert('effect');
   for (const file of textures.written) if (existsSync(join(OUT, 'tex', file))) hand(`tex/${file}`, readFileSync(join(OUT, 'tex', file)));
   rmSync(OUT, { recursive: true, force: true });
 
   const has = (i: (typeof items)[number]) => i.models.some((m) => done.character.has(m) || done.item.has(m)) || effects.some((e) => i.effect && e.id >= i.effect[0] && e.id < i.effect[0] + 4 && ready.has(e.file));
   const models: Models = {
-    looks, solids,
+    looks, solids, lands, lifts,
     data: {
       items: items.filter(has).map((i) => ({ id: i.id, name: i.name, type: i.type, slots: i.slots, models: i.models, bodies: i.bodies, effect: i.effect })),
       beings: beings.filter((b) => skeletons.has(name4(b.model)) && partNames(b).some((p) => done.character.has(p))),

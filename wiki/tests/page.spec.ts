@@ -102,9 +102,48 @@ for (const [what, hash] of [['a sword', '#/item/1'], ['a monster', '#/monster/55
   });
 }
 
+test('creatures whose bones are stretched keep their shape', async ({ page }) => {
+  await open(page, '#/monster/260');
+  await expect(page.locator('.model-box')).toHaveAttribute('data-state', 'shown', { timeout: 30_000 });
+  const tall = await page.evaluate(async () => {
+    const stage = window.WikiViewer!.stage(document.body.appendChild(document.createElement('canvas')));
+    await stage.being(260);
+    const box = (stage as unknown as { beast: { bounds: () => { min: { z: number }; max: { z: number } } } }).beast.bounds();
+    stage.dispose();
+    return box.max.z - box.min.z;
+  });
+  expect(tall).toBeGreaterThan(1);
+  expect(tall).toBeLessThan(5);
+});
+
+test('a map can be walked through in 3D', async ({ page }) => {
+  test.setTimeout(180_000);
+  const list = problems(page);
+  await open(page, '#/map/garner?x=2223&y=2785');
+  await page.getByRole('button', { name: 'Walk in 3D' }).click();
+  const walk = page.locator('.walk');
+  await expect(walk).toHaveAttribute('data-state', 'shown', { timeout: 60_000 });
+  await expect(page.locator('.map-at')).toContainText('Argent City', { timeout: 60_000 });
+  // Somebody stands there with a name, and tells who they are.
+  const senna = page.locator('.walk-names button', { hasText: 'Senna' });
+  await expect(senna).toBeVisible({ timeout: 60_000 });
+  await senna.dispatchEvent('click');
+  await expect(page.locator('.map-card')).toContainText('Senna');
+  const place = async () => (await page.locator('.map-at').textContent())!.match(/\d+/g)!.slice(0, 2).map(Number);
+  const [x, y] = await place();
+  await walk.locator('canvas').focus();
+  await page.keyboard.down('w');
+  await expect.poll(async () => (await place())[1], { timeout: 60_000 }).toBeLessThan(y - 5);
+  await page.keyboard.up('w');
+  expect(Math.abs((await place())[0] - x)).toBeLessThan(4);
+  await page.getByRole('button', { name: 'Flat map' }).click();
+  await expect(page.getByRole('button', { name: 'Walk in 3D' })).toBeVisible();
+  expect(list).toEqual([]);
+});
+
 test('fits a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
-  for (const hash of ['', '#/items', '#/item/1', '#/monster/551', '#/quest/100', '#/map/garner', '#/exp', '#/guide/forging']) {
+  for (const hash of ['', '#/items', '#/item/1', '#/monster/551', '#/quest/100', '#/map/garner', '#/map/teampk?view=3d&x=48&y=48', '#/exp', '#/guide/forging']) {
     await open(page, hash);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), hash).toBeLessThanOrEqual(390);
   }

@@ -5,6 +5,7 @@ import { go, replace, useKept, type Route } from './router.ts';
 import type { GameMap } from './types.ts';
 import { BeingLink, Facts, finder, ItemLink, mapName, Page, percent, plural, Section, span, Table, time, whole } from './ui.tsx';
 import { services } from './beings.tsx';
+import { Walk, type WalkHandle } from './walk.tsx';
 
 const WEATHER: Record<number, string> = { 9: 'Thunderstorm', 10: 'Fog', 11: 'Tornado' };
 type Layer = 'npc' | 'monster' | 'gather' | 'portal' | 'berth' | 'find' | 'weather' | 'area';
@@ -15,7 +16,7 @@ export const LAYERS: { key: Layer; name: string; colour: string }[] = [
 ];
 const COLOUR = Object.fromEntries(LAYERS.map((l) => [l.key, l.colour])) as Record<Layer, string>;
 
-interface Mark {
+export interface Mark {
   layer: Layer;
   x: number;
   y: number;
@@ -83,6 +84,8 @@ function MapView({ map: m, query }: { map: GameMap; query: URLSearchParams }) {
 
   const has = (k: Mark) => (show && (k.being === show || (k.layer !== 'weather' && k.layer !== 'portal' && k.box && k.index !== undefined && m.zones[k.index]?.beings.some(([b]) => b === show))));
   const shown = useMemo(() => all.filter((k) => (show ? has(k) || (k.layer !== 'monster' && k.layer !== 'gather' && !hidden.includes(k.layer)) : !hidden.includes(k.layer))), [all, hidden, show]);
+  const deep = query.get('view') === '3d';
+  const walk = useRef<WalkHandle | null>(null);
   const live = useRef({ shown, picked, show, pointed, px, py, areas: !hidden.includes('area') });
   live.current = { shown, picked, show, pointed, px, py, areas: !hidden.includes('area') };
 
@@ -223,6 +226,7 @@ function MapView({ map: m, query }: { map: GameMap; query: URLSearchParams }) {
   // First look, and again whenever a link points somewhere else on this map.
   useEffect(() => {
     const own = all.filter(has);
+    if (deep) return;
     if (pointed) view.current = clamp({ x: px, y: py, zoom: Math.max(view.current.zoom, 3) });
     else if (own.length) {
       const xs = own.flatMap((k) => (k.box ? [k.box[0], k.box[2]] : [k.x]));
@@ -239,7 +243,8 @@ function MapView({ map: m, query }: { map: GameMap; query: URLSearchParams }) {
   }, [px, py, pointed, show, query.get('mark')]);
   useEffect(redraw, [shown, picked]);
   useEffect(() => {
-    const c = canvas.current!;
+    const c = canvas.current;
+    if (!c) return;
     const size = new ResizeObserver(redraw);
     size.observe(c);
     const wheel = (e: WheelEvent) => {
@@ -248,7 +253,7 @@ function MapView({ map: m, query }: { map: GameMap; query: URLSearchParams }) {
     };
     c.addEventListener('wheel', wheel, { passive: false });
     return () => { size.disconnect(); c.removeEventListener('wheel', wheel); cancelAnimationFrame(frame.current); };
-  }, []);
+  }, [deep]);
 
   function zoomAt(left: number, top: number, by: number) {
     const c = canvas.current!;
@@ -280,6 +285,43 @@ function MapView({ map: m, query }: { map: GameMap; query: URLSearchParams }) {
     }
     return best;
   };
+  /** Where the walk begins: at the thing that is chosen, at the place that is pointed at, in the middle of the picture, or where most NPCs are. */
+  const start = (): [number, number] => {
+    if (picked && !picked.box) return [picked.x, picked.y];
+    if (pointed) return [px, py];
+    const own = show ? all.filter(has)[0] : undefined;
+    if (own) return [own.x, own.y];
+    const v = view.current;
+    if (v.zoom > least0.current * 1.05) return [v.x, v.y];
+    const people = all.filter((k) => k.layer === 'npc');
+    const count = (k: Mark) => people.filter((o) => Math.hypot(o.x - k.x, o.y - k.y) < 60).length;
+    const best = people.map((k) => ({ k, n: count(k) })).sort((a, b) => b.n - a.n)[0]?.k ?? all.find((k) => k.layer === 'monster') ?? { x: m.width / 2, y: m.height / 2 };
+    return [best.x, best.y];
+  };
+  const least0 = useRef(0);
+  const turn = (on: boolean) => {
+    if (on) {
+      least0.current = least();
+      const [x, y] = start();
+      go(`#/map/${m.id}?view=3d&x=${Math.round(x)}&y=${Math.round(y)}`);
+    } else {
+      const [x, y] = walk.current?.place() ?? [px, py];
+      view.current = { x, y, zoom: 3 };
+      go(`#/map/${m.id}?x=${Math.round(x)}&y=${Math.round(y)}`);
+    }
+  };
+  /** Shows a thing of the list, on the picture or on the walk. */
+  const visit = (x: { mark: Mark; being: number }) => {
+    if (deep) {
+      setPicked(x.mark);
+      walk.current?.look(x.mark.x, x.mark.y);
+    } else if (x.being) go(`#/map/${m.id}?show=${x.being}`);
+    else {
+      setPicked(x.mark);
+      look({ x: x.mark.x, y: x.mark.y, zoom: Math.max(3, view.current.zoom) });
+      replace(`#/map/${m.id}`);
+    }
+  };
   const drag = useRef(new Map<number, { x: number; y: number }>());
   const moved = useRef(0);
 
@@ -308,6 +350,7 @@ function MapView({ map: m, query }: { map: GameMap; query: URLSearchParams }) {
     <Page title={m.name} star={`map:${m.id}`} sub={<>{m.on ? 'Open on this server' : 'Switched off in the server’s settings'} · {m.width} × {m.height} · {m.id}{m.picture ? '' : ' · the game has no picture of this map'}</>}>
       <div class="map-box">
         <div class="map-stage">
+          {deep ? <Walk ref={walk} map={m} marks={all} x={px} y={py} hidden={hidden} onPick={setPicked} onFlat={() => turn(false)} /> : <>
           <canvas
             ref={canvas} tabIndex={0} role="img" aria-label={`Map of ${m.name}. Arrow keys move it, plus and minus zoom.`}
             onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); if (!drag.current.size) moved.current = 0; drag.current.set(e.pointerId, { x: e.offsetX, y: e.offsetY }); setNear(null); }}
@@ -348,16 +391,18 @@ function MapView({ map: m, query }: { map: GameMap; query: URLSearchParams }) {
             <button type="button" aria-label="Zoom in" onClick={() => look({ zoom: view.current.zoom * 1.6 })}>+</button>
             <button type="button" aria-label="Zoom out" onClick={() => look({ zoom: view.current.zoom / 1.6 })}>−</button>
             <button type="button" onClick={() => look({ zoom: 0, x: m.width / 2, y: m.height / 2 })}>Whole map</button>
+            <button type="button" class="main" onClick={() => turn(true)}>Walk in 3D</button>
           </div>
           {cursor ? <output class="map-at">{Math.max(0, Math.floor(cursor[0]))}, {Math.max(0, Math.floor(cursor[1]))}</output> : null}
-          {near && near.mark !== picked ? <div class="map-tip" style={{ left: `${near.left + 14}px`, top: `${near.top + 14}px` }}>{near.mark.name}</div> : null}
+          </>}
+          {near && !deep && near.mark !== picked ? <div class="map-tip" style={{ left: `${near.left + 14}px`, top: `${near.top + 14}px` }}>{near.mark.name}</div> : null}
           {picked ? <div class="map-card"><button type="button" class="close" aria-label="Close" onClick={() => setPicked(null)}>×</button><Card m={m} k={picked} /></div> : null}
         </div>
         <aside class="map-side">
           {show ? <p class="map-only">Only <BeingLink id={show} /> <button type="button" onClick={() => go(`#/map/${m.id}`)}>Show everything</button></p> : null}
           <fieldset class="layers">
             <legend>Show</legend>
-            {LAYERS.filter((l) => (l.key === 'area' ? m.areas.length : all.some((k) => k.layer === l.key))).map((l) => (
+            {LAYERS.filter((l) => !deep || (l.key !== 'area' && l.key !== 'weather')).filter((l) => (l.key === 'area' ? m.areas.length : all.some((k) => k.layer === l.key))).map((l) => (
               <label key={l.key}><input type="checkbox" checked={!hidden.includes(l.key)} onChange={() => setHidden(hidden.includes(l.key) ? hidden.filter((h) => h !== l.key) : [...hidden, l.key])} /><i style={{ background: l.colour }} />{l.name}</label>
             ))}
           </fieldset>
@@ -374,7 +419,7 @@ function MapView({ map: m, query }: { map: GameMap; query: URLSearchParams }) {
                     <ul>
                       {own.map((x, i) => (
                         <li key={i}>
-                          <button type="button" aria-pressed={x.being > 0 && x.being === show} onClick={() => { if (x.being) go(`#/map/${m.id}?show=${x.being}`); else { setPicked(x.mark); look({ x: x.mark.x, y: x.mark.y, zoom: Math.max(3, view.current.zoom) }); replace(`#/map/${m.id}`); } }}>
+                          <button type="button" aria-pressed={x.being > 0 && x.being === show} onClick={() => visit(x)}>
                             {x.being ? beings.get(x.being)!.name : x.mark.name}{x.level ? <small> Lv {x.level}</small> : null}{x.count > 1 ? <small class="n">{whole(x.count)}</small> : null}
                           </button>
                         </li>

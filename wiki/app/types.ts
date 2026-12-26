@@ -352,6 +352,10 @@ export interface Models {
   /** Ships and towers: the item models that they are made of. */
   solids: Record<number, string[]>;
   looks: Record<number, { who: number; parts: number[] }>;
+  /** Maps that can be walked through. */
+  lands: string[];
+  /** Creatures that float above the place where they are, in map units. */
+  lifts: Record<number, number>;
   data: {
     items: Pick<import('../../simulator/src/data.ts').Item, 'id' | 'name' | 'type' | 'slots' | 'models' | 'bodies' | 'effect'>[];
     beings: import('../../simulator/src/data.ts').Monster[];
@@ -361,4 +365,34 @@ export interface Models {
     characters: { id: number; model: number }[];
   };
   manifest: { character: string[]; item: string[]; skeletons: string[] };
+}
+
+/** What stands on maps, by the number in the client's `sceneobjinfo.txt`. */
+export interface Scenery {
+  objects: Record<number, {
+    /** Files below `mdl/scene/`. */
+    parts: string[];
+    /** Lit by the sun of the area; by the light of the area; by the colour of the ground that it stands on. */
+    sun: boolean;
+    area: boolean;
+    tint: boolean;
+    lamp: boolean;
+    /** Never moves, although the file has a movement. */
+    still: boolean;
+  }>;
+  /** Light of the named areas. */
+  areas: Record<number, { ambient: [number, number, number]; sun: [number, number, number]; from: [number, number, number] }>;
+}
+
+/** A map cut into square pieces; pieces that are not listed are empty sea. */
+export interface Land {
+  width: number;
+  height: number;
+  /** Tiles along each side of a piece. */
+  piece: number;
+  pieces: string[];
+  /** Effects with each angle (in hundredths, radians) in which they stand here. */
+  effects: [number, number][];
+  /** How bright the ground is painted, 0-1. */
+  light: number;
 }

@@ -8,8 +8,11 @@ import { Part } from '../../../simulator/src/viewer/figure.ts';
 import { EffectPlayer } from '../../../simulator/src/viewer/effects.ts';
 import type { Models } from '../types.ts';
 import { textureQuality } from '../../../simulator/src/viewer/assets.ts';
+import { stretchBones } from './bones.ts';
 import { take } from './files.ts';
+import { Walk, type WalkOptions } from './walk.ts';
 
+stretchBones();
 let models: Models;
 let data: GameData;
 let manifest: Manifest;
@@ -55,6 +58,25 @@ function wearers(id: number): number[] {
     const m = i.models[who - 1];
     return m !== '' && (slot === Slot.Left || slot === Slot.Right ? sets.item : sets.character).has(m);
   });
+}
+
+/** What somebody wears who is dressed like a player, or null for everybody else. */
+function lookOf(id: number): Look | null {
+  const look = models.looks[id];
+  if (!look) return null;
+  const worn: Look['worn'] = {};
+  let hair = data.defaults[look.who - 1][0];
+  for (const part of look.parts) {
+    const i = part > 0 ? itemById.get(part) : undefined;
+    if (!i) continue;
+    if (i.type === ItemType.Hair) hair = i.id;
+    else {
+      let slot = slotOf(i);
+      if (slot === Slot.Right && worn[Slot.Right]) slot = Slot.Left;
+      if (slot !== null) worn[slot] = { item: i as unknown as Item, glow: null, level: 0 };
+    }
+  }
+  return { character: look.who, hair, worn, armed: true };
 }
 
 /** Makes the box hold what an effect has drawn. */
@@ -141,22 +163,8 @@ class Stage {
 
   async being(id: number): Promise<Shown | null> {
     this.person.object.visible = false;
-    const look = models.looks[id];
-    if (look) {
-      const worn: Look['worn'] = {};
-      let hair = data.defaults[look.who - 1][0];
-      look.parts.forEach((part) => {
-        const i = part > 0 ? itemById.get(part) : undefined;
-        if (!i) return;
-        if (i.type === ItemType.Hair) hair = i.id;
-        else {
-          let slot = slotOf(i);
-          if (slot === Slot.Right && worn[Slot.Right]) slot = Slot.Left;
-          if (slot !== null) worn[slot] = { item: i as unknown as Item, glow: null, level: 0 };
-        }
-      });
-      return this.dressed({ character: look.who, hair, worn, armed: true });
-    }
+    const look = lookOf(id);
+    if (look) return this.dressed(look);
     const solid = models.solids[id];
     if (solid) {
       const parts = await Promise.all(solid.map((n) => Part.load(`character/${n}`, null)));
@@ -271,8 +279,13 @@ export interface Viewer {
   hasBeing: (id: number) => boolean;
   hasEffect: (id: number) => boolean;
   stage: (canvas: HTMLCanvasElement) => Stage;
+  hasLand: (map: string) => boolean;
+  walk: (canvas: HTMLCanvasElement, options: WalkOptions) => Promise<Walk>;
 }
 declare global {
   interface Window { WikiViewer?: Viewer }
 }
-window.WikiViewer = { prepare, wearers, hasBeing: (id) => beingById.has(id) || id in models.looks || id in models.solids, hasEffect: (id) => effectIds.has(id), stage: (canvas) => new Stage(canvas) };
+window.WikiViewer = {
+  prepare, wearers, hasBeing: (id) => beingById.has(id) || id in models.looks || id in models.solids, hasEffect: (id) => effectIds.has(id), stage: (canvas) => new Stage(canvas),
+  hasLand: (map) => models.lands.includes(map), walk: (canvas, options) => Walk.open(canvas, options, { data, manifest, models, lookOf, being: (id) => beingById.get(id) }),
+};

@@ -5,7 +5,7 @@ import { BODIES, Choice } from './ui.tsx';
 import type { Viewer } from './viewer/main.ts';
 
 let loading: Promise<Viewer> | null = null;
-function viewer(): Promise<Viewer> {
+export function viewer(): Promise<Viewer> {
   loading ??= new Promise<Viewer>((done, fail) => {
     const s = document.createElement('script');
     s.src = 'viewer.js';

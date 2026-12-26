@@ -180,7 +180,7 @@ export async function buildGame(log: (text: string) => void): Promise<Built> {
       portals: rows('swhmap').filter((r) => r.length > 6 && r[5] && !/^\d+$/.test(r[5])).map((r) => {
         const [x, y] = spot(r[3]);
         const [tx, ty] = spot(r[6]);
-        return { x, y, to: r[5].toLowerCase(), tx, ty, name: clean(r[8]) };
+        return { x, y, to: r[5].toLowerCase(), tx, ty, name: /^#.*TXT \d+#$/.test(clean(r[8])) ? '' : clean(r[8]) };
       }),
       finds: finds.filter((e) => same(e[0], f)).map(([, title, being, x, y, item, count, time]) => ({ name: dialogue(title), being, x: x / 100, y: y / 100, item, count, seconds: time })),
       berths: berths.filter((b) => same(b[0], f)).map(([, title, x, y, berth]) => ({ name: dialogue(title), x: x / 100, y: y / 100, berth: berthNames[berth - 1] ?? '' })),

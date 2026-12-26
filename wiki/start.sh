@@ -130,7 +130,7 @@ if [[ ! -f node_modules/.package-lock.json || package-lock.json -nt node_modules
 fi
 
 if [[ "${build[0]}" == all ]]; then
-  echo "Reading the game files. This takes a minute or two and happens again only when they change."
+  echo "Reading the game files. This takes two to three minutes and happens again only when they change."
   node build.mjs
 else
   node build.mjs page
