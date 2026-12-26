@@ -36,8 +36,8 @@ export interface SkeletonMeta {
   frames: number;
   /** Per bone: position is stored per frame (true) or once (false). */
   moving: boolean[];
-  /** Positions are stored as 16-bit integers with this step. */
-  step: number;
+  /** Bones that keep whole matrices in `shape`, nine numbers per frame, because they are stretched, slanted or mirrored. */
+  shaped: number[];
   /** Action number → [first frame, last frame, key frames...]. */
   actions: Record<number, number[]>;
 }

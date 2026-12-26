@@ -502,7 +502,8 @@ export class Creature extends Figure {
   bounds(): THREE.Box3 {
     const box = new THREE.Box3();
     const v = new THREE.Vector3();
-    this.object.updateWorldMatrix(true, true);
+    // Not `updateWorldMatrix`, which leaves skinned meshes behind, so that the scale would count twice.
+    this.object.updateMatrixWorld(true);
     for (const p of this.parts) {
       const mesh = p.object as THREE.SkinnedMesh;
       if (mesh.isSkinnedMesh) {
